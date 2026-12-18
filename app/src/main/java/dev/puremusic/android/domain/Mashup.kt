@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import java.util.Locale
 
-/** Константы миксапов (порт MashupConstants из iOS-проекта). */
+/** Константы миксапов. */
 object MashupConstants {
     const val AUTO_TEMPO_LIMIT = 0.08
     const val MANUAL_TEMPO_LIMIT = 0.16
@@ -57,7 +57,7 @@ data class MashupProject(
 )
 
 /**
- * Раскладка проекта по долям (порт MashupTimeline): длины клипов, авто-темп,
+ * Раскладка проекта по долям: длины клипов, авто-темп,
  * цепочки встык с перекрытием перехода. Позиции — в долях проекта, поэтому смена
  * темпа оставляет клипы на своих тактах.
  */

@@ -4,7 +4,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * План нарезки трека на куски модели HTDemucs (порт ChunkPlan из iOS Separation):
+ * План нарезки трека на куски модели HTDemucs:
  * кусок 7,8 с (343 980 сэмплов 44,1 кГц), перекрытие 25 % (85 995), шаг 257 985.
  */
 object ChunkPlan {

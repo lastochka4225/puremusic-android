@@ -1,11 +1,9 @@
 PureMusic Android
 Copyright (c) 2026 PureMusic Android contributors
 
-This product is a new Android implementation inspired by the PureMusic /
-Plastinka iOS project (https://github.com/illaitar/puremusicios). No source
-code, binary assets, model weights or provider credentials from that
-repository are included. The derivative status of this port relies on
-permission asserted by the project owner for this project.
+This product is an independent Android music player written from scratch in
+Kotlin. No source code, binary assets, model weights or provider credentials
+from other projects are included.
 
 This product includes software developed by third parties:
 

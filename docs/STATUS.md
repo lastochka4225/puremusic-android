@@ -1,8 +1,8 @@
-# Port status vs. iOS PureMusic
+# Статус реализации и план
 
-Legend: ✅ implemented and build-verified · 🟡 partial · ⬜ planned
+Обозначения: ✅ реализовано и проверено · 🟡 частично · ⬜ запланировано.
 
-Snapshot: Android **0.1.25** (versionCode 26, `applicationId = "com.salt.music"`), 160 JVM unit tests. Updated 2026-12-18 after the 0.1.21–0.1.25 rounds (stems, wave glow, 120 Hz, Now Playing status bar).
+Срез: Android **0.1.26** (versionCode 27, `applicationId = "com.salt.music"`), 160 JVM-тестов. Обновлено 2026-12-18 после раундов 0.1.21–0.1.25 (стемы, блик волны, 120 Гц, статус-бар в плеере).
 
 ## 1. Library and files
 - ✅ SAF import of local audio + persistable URI permission
@@ -43,7 +43,7 @@ Snapshot: Android **0.1.25** (versionCode 26, `applicationId = "com.salt.music"`
 - ✅ SoundCloud search/streaming (user-supplied registered client_id; no key scraping)
 - ✅ Yandex Music search/streaming (user OAuth token; unofficial API; Plus needed for full tracks) — a token can be obtained via https://ym-token.marshal.dev/
 - ✅ Dedicated «Яндекс Музыка» tab in Search (replaces the Internet Archive tab): with a token it loads «Мне нравится» first (`account/status` → `users/{uid}/likes/tracks` → `tracks?track-ids=…` in batches of 100, freshest first), 2+ typed characters switch the same tab to `/search?type=track` results; play resolves the stream via `download-info`, download saves to the library
-- ⬜ Bandcamp and YouTube/YouTube Music (no public audio/search API; anti-bot / unofficial InnerTube not ported)
+- ⬜ Bandcamp и YouTube/YouTube Music (нет публичного API аудио и поиска; обходы anti-bot / InnerTube не поддерживаются)
 - 🟡 Unified online search: local + «Яндекс Музыка» + online catalog tabs; the Internet Archive UI tab was replaced (client code kept, no tab); direct-stream downloads implemented
 - ✅ Direct URL downloads with progress into app storage and automatic library import
 - ✅ Unencrypted HLS download: master playlist variant selection, media segments and EXT-X-MAP concatenation; encrypted HLS rejected
@@ -86,7 +86,7 @@ Snapshot: Android **0.1.25** (versionCode 26, `applicationId = "com.salt.music"`
 - ⬜ Стемовые пресеты («Минус»/«Акапелла» на клипах) в редакторе миксапов
 - ⬜ Экспорт/импорт проекта миксапа файлом, обрезка клипов с точностью меньше такта, live-превью во время воспроизведения
 - ⬜ Word-level karaoke, ручной сдвиг тайминга лирики, пользовательские файлы текстов
-- ⬜ Отдельные профили/палитры live-обложек на трек и точное совпадение стиля с iOS
+- ⬜ Отдельные профили/палитры live-обложек на трек
 
 ## 6. Podcasts, recognition, sharing
 - ✅ Podcast flag per track (manual toggle, backup), «Подкасты» library shelf with progress bars, resume position, ±seek (−15 s / +30 s) and playback speed cycling in Now Playing

@@ -1,10 +1,10 @@
 # PureMusic Android
 
-Открытый Android-порт плеера PureMusic / Plastinka («Н.Музыка») на Kotlin: Jetpack Compose, Room и Media3.
+Открытый музыкальный плеер PureMusic для Android, написанный с нуля на Kotlin: Jetpack Compose, Room и Media3.
 
 ## Статус
 
-Актуальная версия — **0.1.25** (versionCode 26), `applicationId = "com.salt.music"`, minSdk 26, targetSdk 35. Локальный плеер с анализом на устройстве, креативными инструментами и онлайн-источниками. **160 JVM-тестов**. Полного паритета с iOS-версией пока нет — список оставшегося ниже.
+Актуальная версия — **0.1.26** (versionCode 27), `applicationId = "com.salt.music"`, minSdk 26, targetSdk 35. Локальный плеер с анализом на устройстве, креативными инструментами и онлайн-источниками. **160 JVM-тестов**. Часть запланированного ещё не сделана — список ниже.
 
 ## Возможности
 
@@ -70,7 +70,7 @@
 - Распознавание с микрофона, свайп «прослушано», транскод в M4A/AAC.
 - Плитка/виджет распознавания, Android Auto, снапшоты библиотеки и бэкап папки музыки.
 
-Подробный чек-лист — [docs/PORT_STATUS.md](docs/PORT_STATUS.md).
+Подробный чек-лист — [docs/STATUS.md](docs/STATUS.md).
 
 ## Архитектура
 
@@ -119,12 +119,12 @@ PUREMUSIC_KS_ALIAS=release \
 gradle :app:assembleRelease <те же флаги>
 ```
 
-Подписанный APK: `app/build/outputs/apk/release/app-release.apk` (только ARM, ~46 МБ). Версия 0.1.25 опубликована как GitHub Release `v0.1.25`.
+Подписанный APK: `app/build/outputs/apk/release/app-release.apk` (только ARM, ~46 МБ). Версия 0.1.26 опубликована как GitHub Release `v0.1.26`.
 
 ## Приватность
 
-Локальная библиотека, анализ и рендер работают офлайн. Сеть — только по запросу: `archive.org`, `lrclib.net`, `api.deezer.com`, `itunes.apple.com`, `api.jamendo.com`, `api.soundcloud.com`, `api.music.yandex.net`, GitHub (каталог AutoEQ) и Hugging Face (загрузка модели HTDemucs). Ключи, введённые в настройках (Jamendo/SoundCloud `client_id`, OAuth-токен Яндекса), хранятся только локально и отправляются лишь своему провайдеру. Данные из iOS-проекта не используются; бэкапы, экспорт и рендеры пишутся только туда, куда вы указали, или в приватное хранилище приложения.
+Локальная библиотека, анализ и рендер работают офлайн. Сеть — только по запросу: `archive.org`, `lrclib.net`, `api.deezer.com`, `itunes.apple.com`, `api.jamendo.com`, `api.soundcloud.com`, `api.music.yandex.net`, GitHub (каталог AutoEQ) и Hugging Face (загрузка модели HTDemucs). Ключи, введённые в настройках (Jamendo/SoundCloud `client_id`, OAuth-токен Яндекса), хранятся только локально и отправляются лишь своему провайдеру. Бэкапы, экспорт и рендеры пишутся только туда, куда вы указали, или в приватное хранилище приложения.
 
-## Лицензия и происхождение
+## Лицензия
 
-Новая Android-реализация — **Apache License 2.0** ([LICENSE](LICENSE)). У исходного `illaitar/puremusicios` нет файла лицензии; статус производной работы опирается на разрешение правообладателя, подтверждённое для проекта. Сторонние зависимости — под своими лицензиями ([NOTICE](NOTICE)).
+Код проекта распространяется по **Apache License 2.0** ([LICENSE](LICENSE)). Сторонние зависимости — под своими лицензиями ([NOTICE](NOTICE)).

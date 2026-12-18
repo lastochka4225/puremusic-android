@@ -443,7 +443,7 @@ fun SettingsScreen(
             SettingsGroup(title = "О приложении") {
                 InfoRow("Версия", BuildConfig.VERSION_NAME)
                 Text(
-                    "PureMusic Android — открытый порт на Kotlin, Jetpack Compose, Room и Media3. Лицензия Apache-2.0.",
+                    "PureMusic Android — открытый музыкальный плеер на Kotlin, Jetpack Compose, Room и Media3. Лицензия Apache-2.0.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

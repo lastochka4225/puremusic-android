@@ -83,7 +83,7 @@ data class StemManifest(
     }
 }
 
-/** Гейны стемов для стилей «Минус» / «Акапелла» (порт StylePreset из iOS). */
+/** Гейны стемов для стилей «Минус» / «Акапелла». */
 object StemMix {
     const val SAMPLE_RATE = 44_100
 

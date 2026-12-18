@@ -31,7 +31,7 @@ data class LyricsUiState(
  * First tries exact /api/get, then falls back to /api/search.
  */
 object LyricsSource {
-    private const val USER_AGENT = "PureMusicAndroid/0.1 (https://github.com/illaitar/puremusicios)"
+    private const val USER_AGENT = "PureMusicAndroid/0.1 (https://github.com/lastochka4225/puremusic-android)"
 
     suspend fun fetch(title: String, artist: String, album: String, durationSec: Int): LyricsResult? {
         val cleanTitle = title.trim()
