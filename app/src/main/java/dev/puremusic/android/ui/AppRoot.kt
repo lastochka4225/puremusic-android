@@ -7,6 +7,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
@@ -171,6 +178,17 @@ fun AppRoot(vm: AppViewModel) {
     var sourcePosition by remember { mutableStateOf(Offset.Zero) }
     val appContext = LocalContext.current
     val permissionScope = rememberCoroutineScope()
+    // Потянуть мини-плеер вверх — экран воспроизведения плавно поднимается.
+    val miniLift = remember { mutableFloatStateOf(0f) }
+    fun settleMiniLift() {
+        val start = miniLift.floatValue
+        permissionScope.launch {
+            val anim = Animatable(start)
+            anim.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) {
+                miniLift.floatValue = value
+            }
+        }
+    }
     fun notificationPermissionGranted(): Boolean =
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) ==
@@ -281,7 +299,41 @@ fun AppRoot(vm: AppViewModel) {
                         GlassSurface(
                             contentLayer = contentLayer,
                             sourcePosition = sourcePosition,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
+                                .graphicsLayer {
+                                    translationY = -miniLift.floatValue
+                                    val scale = 1f + miniLift.floatValue / 800f
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                                .pointerInput(Unit) {
+                                    val threshold = 48.dp.toPx()
+                                    val maxLift = 24.dp.toPx()
+                                    var upward = 0f
+                                    detectVerticalDragGestures(
+                                        onDragStart = { upward = 0f },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            upward = (upward - dragAmount).coerceAtLeast(0f)
+                                            miniLift.floatValue = (
+                                                maxLift * (1f - kotlin.math.exp(-upward / (threshold * 1.5f)))
+                                                ).coerceAtMost(maxLift)
+                                            change.consume()
+                                        },
+                                        onDragEnd = {
+                                            if (upward >= threshold) {
+                                                miniLift.floatValue = 0f
+                                                showNowPlaying = true
+                                            } else {
+                                                settleMiniLift()
+                                            }
+                                            upward = 0f
+                                        },
+                                        onDragCancel = {
+                                            settleMiniLift()
+                                            upward = 0f
+                                        },
+                                    )
+                                },
                             shape = miniShape,
                             scrimColor = Color(0xFF0C0C0E).copy(alpha = 0.72f),
                         ) {

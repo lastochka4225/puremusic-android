@@ -1,6 +1,9 @@
 package dev.puremusic.android.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -78,6 +81,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -128,40 +132,53 @@ fun NowPlayingDialog(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    // Свайп вниз сворачивает плеер: тянем экран, когда список в самом верху.
+    // Свайп вниз сворачивает плеер: тянем экран с сопротивлением, когда список в самом верху.
     val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 110.dp.toPx() }
-    val maxPullPx = with(density) { 220.dp.toPx() }
-    var pullDownPx by remember { mutableFloatStateOf(0f) }
-    val pullScope = rememberCoroutineScope()
+    val configuration = LocalConfiguration.current
+    val dismissAtPx = with(density) { 92.dp.toPx() }
+    val maxPullPx = with(density) { 240.dp.toPx() }
+    val dismissTravelPx = with(density) { configuration.screenHeightDp.dp.toPx() } + maxPullPx
+    var rawPullPx by remember { mutableFloatStateOf(0f) }
+    var pullOffsetPx by remember { mutableFloatStateOf(0f) }
+    val closing = remember { mutableStateOf(false) }
+    val enterOffset = remember { Animatable(1f) }
+    LaunchedEffect(Unit) {
+        enterOffset.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
+    }
+    fun applyPull(raw: Float) {
+        rawPullPx = raw.coerceIn(0f, maxPullPx * 2.5f)
+        // Сопротивление: чем сильнее тянем, тем меньше ход (плавно, без «жёсткого» края).
+        pullOffsetPx = maxPullPx * (1f - kotlin.math.exp(-rawPullPx / maxPullPx))
+    }
     val pullConnection = remember(listState) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (source != NestedScrollSource.UserInput || closing.value) return Offset.Zero
                 val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-                if (available.y > 0f && (atTop || pullDownPx > 0f)) {
-                    pullDownPx = (pullDownPx + available.y).coerceAtMost(maxPullPx)
+                if (available.y > 0f && (atTop || rawPullPx > 0f)) {
+                    applyPull(rawPullPx + available.y)
                     return Offset(0f, available.y)
                 }
-                if (available.y < 0f && pullDownPx > 0f) {
-                    pullDownPx = (pullDownPx + available.y).coerceAtLeast(0f)
+                if (available.y < 0f && rawPullPx > 0f) {
+                    applyPull(rawPullPx + available.y)
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (pullDownPx <= 0f) return Velocity.Zero
-                val strongFling = kotlin.math.abs(available.y) > 1800f && pullDownPx > dismissThresholdPx * 0.35f
-                if (pullDownPx >= dismissThresholdPx || strongFling) {
-                    pullDownPx = 0f
+                if (rawPullPx <= 0f) return Velocity.Zero
+                val strongFling = kotlin.math.abs(available.y) > 1100f && pullOffsetPx > dismissAtPx * 0.30f
+                if (pullOffsetPx >= dismissAtPx || strongFling) {
+                    closing.value = true
+                    rawPullPx = 0f
+                    val anim = Animatable(pullOffsetPx)
+                    anim.animateTo(dismissTravelPx, tween(210, easing = FastOutSlowInEasing)) { pullOffsetPx = value }
                     onDismiss()
                 } else {
-                    val start = pullDownPx
-                    pullScope.launch {
-                        val anim = Animatable(start)
-                        anim.animateTo(0f, tween(180)) { pullDownPx = value }
-                    }
+                    rawPullPx = 0f
+                    val anim = Animatable(pullOffsetPx)
+                    anim.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)) { pullOffsetPx = value }
                 }
                 return Velocity.Zero
             }
@@ -204,7 +221,11 @@ fun NowPlayingDialog(
     ) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                .graphicsLayer { translationY = pullDownPx },
+                .graphicsLayer {
+                    val enter = enterOffset.value
+                    translationY = pullOffsetPx + enter * 64.dp.toPx()
+                    alpha = (1f - (pullOffsetPx / (maxPullPx * 1.9f)).coerceIn(0f, 0.4f)) * (1f - enter * 0.35f)
+                },
         ) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
