@@ -1,7 +1,6 @@
 package dev.puremusic.android.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.BoxWithConstraints
 
 import android.graphics.Color as AndroidColor
 import androidx.compose.animation.AnimatedContent
@@ -148,12 +147,11 @@ fun NowPlayingDialog(
     val queueHeaderIndex = 6 + (if (player.isPodcast) 1 else 0)
 
     BackHandler(onBack = onDismiss)
-    BoxWithConstraints(
+    Box(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(listOf(sceneAnimated, Color(0xFF08080A))),
         ),
     ) {
-        val compact = maxHeight < 760.dp || maxWidth < 380.dp
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -178,11 +176,11 @@ fun NowPlayingDialog(
                     state = listState,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    contentPadding = PaddingValues(start = if (compact) 16.dp else 22.dp, end = if (compact) 16.dp else 22.dp, top = if (compact) 4.dp else 8.dp, bottom = if (compact) 8.dp else 28.dp),
+                    contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 28.dp),
                 ) {
                     item(key = "cover") {
                         Column(
-                            Modifier.fillMaxWidth().padding(bottom = if (compact) 6.dp else 18.dp, top = if (compact) 2.dp else 6.dp),
+                            Modifier.fillMaxWidth().padding(bottom = 18.dp, top = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             AnimatedContent(
@@ -211,7 +209,7 @@ fun NowPlayingDialog(
                                         enter togetherWith exit
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth(if (compact) 0.46f else 0.90f).aspectRatio(1f),
+                                modifier = Modifier.fillMaxWidth(0.90f).aspectRatio(1f),
                                 contentAlignment = Alignment.Center,
                                 label = "coverTransition",
                             ) { key ->
@@ -239,7 +237,7 @@ fun NowPlayingDialog(
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
+                            Spacer(Modifier.height(12.dp))
                             Surface(
                                 onClick = { showLiveCoverSettings = true },
                                 shape = RoundedCornerShape(50),
@@ -247,7 +245,7 @@ fun NowPlayingDialog(
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
                             ) {
                                 Row(
-                                    Modifier.heightIn(min = if (compact) 36.dp else 44.dp).padding(horizontal = if (compact) 12.dp else 16.dp),
+                                    Modifier.heightIn(min = 44.dp).padding(horizontal = 16.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
@@ -293,7 +291,7 @@ fun NowPlayingDialog(
                                 Column(Modifier.fillMaxWidth()) {
                                     Text(
                                         key.title.ifBlank { "Ничего не играет" },
-                                        style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
+                                        style = MaterialTheme.typography.headlineMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
                                         maxLines = 2,
@@ -326,7 +324,7 @@ fun NowPlayingDialog(
                         val duration = player.durationMs
                         var dragging by remember(player.mediaId) { mutableStateOf<Float?>(null) }
                         val positionMs = dragging ?: player.positionMs.toFloat()
-                        Column(Modifier.fillMaxWidth().padding(top = if (compact) 2.dp else 10.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
                             Slider(
                                 value = if (duration > 0) (positionMs / duration).coerceIn(0f, 1f) else 0f,
                                 onValueChange = { dragging = it * duration },
@@ -371,8 +369,8 @@ fun NowPlayingDialog(
                     item(key = "controls") {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 10.dp),
-                            modifier = Modifier.padding(top = if (compact) 2.dp else 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(top = 12.dp),
                         ) {
                             IconButton(onClick = onToggleShuffle) {
                                 Icon(
@@ -390,7 +388,7 @@ fun NowPlayingDialog(
                                 )
                             }
                             Box(
-                                Modifier.size(if (compact) 58.dp else 74.dp).clip(CircleShape)
+                                Modifier.size(74.dp).clip(CircleShape)
                                     .background(Color.White)
                                     .clickable(onClick = onTogglePlay),
                                 contentAlignment = Alignment.Center,
@@ -399,7 +397,7 @@ fun NowPlayingDialog(
                                     if (player.showPauseButton) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                                     contentDescription = if (player.showPauseButton) "Пауза" else "Играть",
                                     tint = Color.Black,
-                                    modifier = Modifier.size(if (compact) 32.dp else 40.dp),
+                                    modifier = Modifier.size(40.dp),
                                 )
                             }
                             IconButton(onClick = onNext) {
@@ -436,22 +434,22 @@ fun NowPlayingDialog(
 
                     item(key = "tiles") {
                         Row(
-                            Modifier.fillMaxWidth().padding(top = if (compact) 8.dp else 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+                            Modifier.fillMaxWidth().padding(top = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            PlayerTile(Icons.Outlined.Subtitles, "Текст", Modifier.weight(1f), compact = compact) {
+                            PlayerTile(Icons.Outlined.Subtitles, "Текст", Modifier.weight(1f)) {
                                 onOpenLyrics()
                             }
-                            PlayerTile(Icons.Outlined.QueueMusic, "Очередь", Modifier.weight(1f), compact = compact) {
+                            PlayerTile(Icons.Outlined.QueueMusic, "Очередь", Modifier.weight(1f)) {
                                 scope.launch {
                                     val target = queueHeaderIndex.coerceIn(0, (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
                                     listState.animateScrollToItem(target)
                                 }
                             }
-                            PlayerTile(Icons.Outlined.Equalizer, "Эквалайзер", Modifier.weight(1f), compact = compact) {
+                            PlayerTile(Icons.Outlined.Equalizer, "Эквалайзер", Modifier.weight(1f)) {
                                 onOpenEqualizer()
                             }
-                            PlayerTile(Icons.Outlined.MusicNote, "Радио", Modifier.weight(1f), compact = compact) {
+                            PlayerTile(Icons.Outlined.MusicNote, "Радио", Modifier.weight(1f)) {
                                 onPlayRadio()
                             }
                         }
@@ -462,10 +460,10 @@ fun NowPlayingDialog(
                             Modifier.fillMaxWidth().padding(top = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            PlayerTile(Icons.Outlined.AutoAwesome, "Версия", Modifier.weight(1f), compact = compact) {
+                            PlayerTile(Icons.Outlined.AutoAwesome, "Версия", Modifier.weight(1f)) {
                                 onOpenStyles()
                             }
-                            PlayerTile(Icons.Outlined.CallMerge, "Миксап", Modifier.weight(1f), compact = compact) {
+                            PlayerTile(Icons.Outlined.CallMerge, "Миксап", Modifier.weight(1f)) {
                                 onOpenMashup()
                             }
                         }
@@ -609,14 +607,14 @@ private fun RoundGlassButton(onClick: () -> Unit, content: @Composable () -> Uni
 }
 
 @Composable
-private fun PlayerTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, compact: Boolean = false, onClick: () -> Unit) {
+private fun PlayerTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
         modifier.clip(RoundedCornerShape(16.dp))
             .background(Color.Black.copy(alpha = 0.30f))
             .clickable(onClick = onClick)
-            .padding(vertical = if (compact) 8.dp else 12.dp),
+            .padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(24.dp))
         Text(
