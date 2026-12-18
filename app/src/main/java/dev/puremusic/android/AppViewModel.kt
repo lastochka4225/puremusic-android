@@ -95,6 +95,9 @@ import dev.puremusic.android.source.JamendoSource
 import dev.puremusic.android.source.LyricsSource
 import dev.puremusic.android.source.LyricsUiState
 import dev.puremusic.android.source.OnlineSearchState
+import dev.puremusic.android.source.YandexSearchKind
+import dev.puremusic.android.source.OnlineAlbum
+import dev.puremusic.android.source.OnlineArtist
 import dev.puremusic.android.source.OnlineSource
 import dev.puremusic.android.source.OnlineTrack
 import dev.puremusic.android.source.SoundCloudSource
@@ -1623,37 +1626,215 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setYandexSearchKind(kind: YandexSearchKind) {
+        if (_yandexState.value.kind == kind) return
+        _yandexState.value = _yandexState.value.copy(
+            kind = kind,
+            searchResults = emptyList(),
+            artistResults = emptyList(),
+            albumResults = emptyList(),
+            openedArtist = null,
+            openedAlbum = null,
+            artistAlbums = emptyList(),
+            albumTracks = emptyList(),
+            artistAlbumsLoading = false,
+            albumLoading = false,
+            artistAlbumsError = null,
+            albumError = null,
+            searchError = null,
+            playError = null,
+        )
+        val query = _yandexState.value.query
+        if (query.trim().length >= 2) searchYandex(query) else searchYandex("")
+    }
+
     fun searchYandex(query: String) {
         yandexSearchJob?.cancel()
         val trimmed = query.trim()
+        val kind = _yandexState.value.kind
+        val resetView = _yandexState.value.copy(
+            query = query,
+            openedArtist = null,
+            openedAlbum = null,
+            artistAlbums = emptyList(),
+            albumTracks = emptyList(),
+            artistAlbumsLoading = false,
+            albumLoading = false,
+            artistAlbumsError = null,
+            albumError = null,
+        )
         if (trimmed.length < 2) {
-            _yandexState.value = _yandexState.value.copy(query = query, searching = false, searchResults = emptyList(), searchError = null)
+            _yandexState.value = resetView.copy(
+                searching = false,
+                searchResults = emptyList(),
+                artistResults = emptyList(),
+                albumResults = emptyList(),
+                searchError = null,
+                playError = null,
+            )
             return
         }
         if (!yandex.isConfigured()) {
-            _yandexState.value = _yandexState.value.copy(query = query, searching = false, searchResults = emptyList(), searchError = yandex.setupHint())
+            _yandexState.value = resetView.copy(
+                searching = false,
+                searchResults = emptyList(),
+                artistResults = emptyList(),
+                albumResults = emptyList(),
+                searchError = yandex.setupHint(),
+            )
             return
         }
         yandexSearchJob = viewModelScope.launch {
-            _yandexState.value = _yandexState.value.copy(query = query, searching = true, searchError = null, playError = null)
-            val result = runCatching { yandex.search(trimmed) }
+            val base = resetView.copy(searching = true, searchError = null, playError = null)
+            _yandexState.value = base
+            _yandexState.value = when (kind) {
+                YandexSearchKind.TRACKS -> runCatching { yandex.search(trimmed) }.fold(
+                    onSuccess = { items ->
+                        base.copy(
+                            searching = false,
+                            searchResults = items,
+                            artistResults = emptyList(),
+                            albumResults = emptyList(),
+                            searchError = if (items.isEmpty()) "Яндекс Музыка: ничего не найдено" else null,
+                        )
+                    },
+                    onFailure = { error ->
+                        base.copy(
+                            searching = false,
+                            searchResults = emptyList(),
+                            artistResults = emptyList(),
+                            albumResults = emptyList(),
+                            searchError = "${yandex.title}: ${error.message ?: "ошибка сети"}",
+                        )
+                    },
+                )
+                YandexSearchKind.ARTISTS -> runCatching { yandex.searchArtists(trimmed) }.fold(
+                    onSuccess = { items ->
+                        base.copy(
+                            searching = false,
+                            artistResults = items,
+                            searchResults = emptyList(),
+                            albumResults = emptyList(),
+                            searchError = if (items.isEmpty()) "Яндекс Музыка: исполнители не найдены" else null,
+                        )
+                    },
+                    onFailure = { error ->
+                        base.copy(
+                            searching = false,
+                            artistResults = emptyList(),
+                            searchResults = emptyList(),
+                            albumResults = emptyList(),
+                            searchError = "${yandex.title}: ${error.message ?: "ошибка сети"}",
+                        )
+                    },
+                )
+                YandexSearchKind.ALBUMS -> runCatching { yandex.searchAlbums(trimmed) }.fold(
+                    onSuccess = { items ->
+                        base.copy(
+                            searching = false,
+                            albumResults = items,
+                            searchResults = emptyList(),
+                            artistResults = emptyList(),
+                            searchError = if (items.isEmpty()) "Яндекс Музыка: альбомы не найдены" else null,
+                        )
+                    },
+                    onFailure = { error ->
+                        base.copy(
+                            searching = false,
+                            albumResults = emptyList(),
+                            searchResults = emptyList(),
+                            artistResults = emptyList(),
+                            searchError = "${yandex.title}: ${error.message ?: "ошибка сети"}",
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    /** Открыть исполнителя: подгружает его альбомы (`artists/{id}/direct-albums`). */
+    fun openYandexArtist(artist: OnlineArtist) {
+        yandexSearchJob?.cancel()
+        _yandexState.value = _yandexState.value.copy(
+            openedArtist = artist,
+            openedAlbum = null,
+            artistAlbums = emptyList(),
+            albumTracks = emptyList(),
+            artistAlbumsLoading = true,
+            artistAlbumsError = null,
+            albumError = null,
+            playError = null,
+        )
+        yandexSearchJob = viewModelScope.launch {
+            val result = runCatching { yandex.artistAlbums(artist.id) }
             _yandexState.value = result.fold(
-                onSuccess = { items ->
+                onSuccess = { albums ->
                     _yandexState.value.copy(
-                        searching = false,
-                        searchResults = items,
-                        searchError = if (items.isEmpty()) "Яндекс Музыка: ничего не найдено" else null,
+                        artistAlbumsLoading = false,
+                        artistAlbums = albums,
+                        artistAlbumsError = if (albums.isEmpty()) "У исполнителя не найдено альбомов" else null,
                     )
                 },
                 onFailure = { error ->
                     _yandexState.value.copy(
-                        searching = false,
-                        searchResults = emptyList(),
-                        searchError = "${yandex.title}: ${error.message ?: "ошибка сети"}",
+                        artistAlbumsLoading = false,
+                        artistAlbums = emptyList(),
+                        artistAlbumsError = "Не удалось загрузить альбомы: ${error.message ?: "ошибка сети"}",
                     )
                 },
             )
         }
+    }
+
+    fun closeYandexArtist() {
+        yandexSearchJob?.cancel()
+        _yandexState.value = _yandexState.value.copy(
+            openedArtist = null,
+            artistAlbums = emptyList(),
+            artistAlbumsLoading = false,
+            artistAlbumsError = null,
+        )
+    }
+
+    /** Открыть альбом: подгружает треки (`albums/{id}/with-tracks`), затем можно скачать целиком или выбранные. */
+    fun openYandexAlbum(album: OnlineAlbum) {
+        yandexSearchJob?.cancel()
+        _yandexState.value = _yandexState.value.copy(
+            openedAlbum = album,
+            albumTracks = emptyList(),
+            albumLoading = true,
+            albumError = null,
+            playError = null,
+        )
+        yandexSearchJob = viewModelScope.launch {
+            val result = runCatching { yandex.albumTracks(album.id) }
+            _yandexState.value = result.fold(
+                onSuccess = { tracks ->
+                    _yandexState.value.copy(
+                        albumLoading = false,
+                        albumTracks = tracks,
+                        albumError = if (tracks.isEmpty()) "В альбоме нет доступных треков" else null,
+                    )
+                },
+                onFailure = { error ->
+                    _yandexState.value.copy(
+                        albumLoading = false,
+                        albumTracks = emptyList(),
+                        albumError = "Не удалось загрузить альбом: ${error.message ?: "ошибка сети"}",
+                    )
+                },
+            )
+        }
+    }
+
+    fun closeYandexAlbum() {
+        yandexSearchJob?.cancel()
+        _yandexState.value = _yandexState.value.copy(
+            openedAlbum = null,
+            albumTracks = emptyList(),
+            albumLoading = false,
+            albumError = null,
+        )
     }
 
     fun playYandexTrack(track: OnlineTrack) {
@@ -1730,6 +1911,80 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     _message.value = "Ошибка загрузки: ${error.message ?: "неизвестная"}"
                 },
             )
+        }
+    }
+
+    /** Скачать альбом целиком (по порядку, без повторов и без уже имеющихся треков). */
+    fun downloadYandexAlbum(album: OnlineAlbum, tracks: List<OnlineTrack>) {
+        downloadYandexBatch(tracks)
+    }
+
+    /** Скачать отмеченные треки из списка Яндекса. */
+    fun downloadYandexSelection(tracks: List<OnlineTrack>) {
+        downloadYandexBatch(tracks)
+    }
+
+    private fun downloadYandexBatch(tracks: List<OnlineTrack>) {
+        if (tracks.isEmpty()) {
+            _message.value = "Не выбрано ни одного трека"
+            return
+        }
+        if (_downloadState.value.activeKey != null) {
+            _message.value = "Дождитесь окончания текущей загрузки"
+            return
+        }
+        val key = "yandex_batch"
+        viewModelScope.launch {
+            _downloadState.value = _downloadState.value.copy(activeKey = key, progress = 0)
+            val known = libraryTrackRefs().toMutableList()
+            var added = 0
+            var skipped = 0
+            var failed = 0
+            tracks.forEachIndexed { index, track ->
+                val overallAfter = ((index + 1) * 100 / tracks.size).coerceIn(0, 100)
+                val duplicate = TrackDedupe.findDuplicate(track.title, track.artist, track.durationMs, known)
+                if (duplicate != null) {
+                    skipped++
+                    _downloadState.value = _downloadState.value.copy(progress = overallAfter)
+                    return@forEachIndexed
+                }
+                val result = runCatching {
+                    val streamUrl = yandex.resolveStream(track)
+                    val downloaded = downloader.download(
+                        url = streamUrl,
+                        displayName = "${track.artist} - ${track.title}",
+                    ) { percent ->
+                        val overall = ((index * 100 + percent) / tracks.size).coerceIn(0, 100)
+                        _downloadState.value = _downloadState.value.copy(progress = overall)
+                    }
+                    val entity = applyPodcastRule(
+                        TrackEntity(
+                            uri = Uri.fromFile(downloaded.file).toString(),
+                            title = track.title,
+                            artist = track.artist,
+                            album = track.album.ifBlank { yandex.title },
+                            durationMs = track.durationMs,
+                            sizeBytes = downloaded.sizeBytes,
+                            filename = downloaded.file.name,
+                        ),
+                    )
+                    repository.saveTrack(entity)
+                    known += LibraryTrackRef(entity.uri, entity.title, entity.artist, entity.durationMs)
+                }
+                if (result.isSuccess) added++ else failed++
+                _downloadState.value = _downloadState.value.copy(progress = overallAfter)
+            }
+            val completed = _downloadState.value.completedKeys + tracks.map { "online:${it.id}" }
+            _downloadState.value = _downloadState.value.copy(activeKey = null, progress = null, completedKeys = completed)
+            _message.value = when {
+                added == 0 && skipped > 0 && failed == 0 -> "Уже в библиотеке: $skipped"
+                added == 0 && failed == 0 -> "Нечего скачивать"
+                else -> buildString {
+                    append("Скачано: $added")
+                    if (skipped > 0) append(" · уже в библиотеке: $skipped")
+                    if (failed > 0) append(" · ошибок: $failed")
+                }
+            }
         }
     }
 

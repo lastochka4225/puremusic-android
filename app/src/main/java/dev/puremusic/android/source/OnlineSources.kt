@@ -18,6 +18,27 @@ data class OnlineTrack(
     val streamUrl: String? = null,
 )
 
+data class OnlineArtist(
+    val id: String,
+    val name: String,
+    val albumCount: Int = 0,
+)
+
+data class OnlineAlbum(
+    val id: String,
+    val title: String,
+    val artist: String = "",
+    val year: Int? = null,
+    val trackCount: Int = 0,
+    val version: String? = null,
+)
+
+enum class YandexSearchKind(val label: String) {
+    TRACKS("Треки"),
+    ARTISTS("Исполнители"),
+    ALBUMS("Альбомы"),
+}
+
 data class OnlineSearchState(
     val sourceId: String = "jamendo",
     val loading: Boolean = false,
@@ -39,6 +60,17 @@ data class YandexTabState(
     val searchError: String? = null,
     val resolvingId: String? = null,
     val playError: String? = null,
+    val kind: YandexSearchKind = YandexSearchKind.TRACKS,
+    val artistResults: List<OnlineArtist> = emptyList(),
+    val albumResults: List<OnlineAlbum> = emptyList(),
+    val openedArtist: OnlineArtist? = null,
+    val artistAlbums: List<OnlineAlbum> = emptyList(),
+    val artistAlbumsLoading: Boolean = false,
+    val artistAlbumsError: String? = null,
+    val openedAlbum: OnlineAlbum? = null,
+    val albumTracks: List<OnlineTrack> = emptyList(),
+    val albumLoading: Boolean = false,
+    val albumError: String? = null,
 )
 
 abstract class OnlineSource(val id: String, val title: String) {
@@ -241,6 +273,26 @@ class YandexMusicSource(private val token: () -> String) : OnlineSource("yandex"
         return parseSearch(getText(url, authHeaders(token().trim())))
     }
 
+    suspend fun searchArtists(query: String): List<OnlineArtist> {
+        val url = "https://api.music.yandex.net/search?text=${enc(query.trim())}&type=artist&page=0&nocorrect=false"
+        return parseArtists(getText(url, authHeaders(token().trim())))
+    }
+
+    suspend fun searchAlbums(query: String): List<OnlineAlbum> {
+        val url = "https://api.music.yandex.net/search?text=${enc(query.trim())}&type=album&page=0&nocorrect=false"
+        return parseAlbums(getText(url, authHeaders(token().trim())))
+    }
+
+    suspend fun artistAlbums(artistId: String): List<OnlineAlbum> {
+        val url = "https://api.music.yandex.net/artists/${enc(artistId)}/direct-albums"
+        return parseArtistAlbums(getText(url, authHeaders(token().trim())))
+    }
+
+    suspend fun albumTracks(albumId: String): List<OnlineTrack> {
+        val url = "https://api.music.yandex.net/albums/${enc(albumId)}/with-tracks"
+        return parseAlbumTracks(getText(url, authHeaders(token().trim())))
+    }
+
     /** «Мне нравится»: account/status -> uid, likes/tracks -> refs, tracks -> cards. */
     suspend fun likedTracks(limit: Int = 100): List<OnlineTrack> {
         val oauth = token().trim()
@@ -349,6 +401,100 @@ class YandexMusicSource(private val token: () -> String) : OnlineSource("yandex"
             }.joinToString(", ").ifBlank { "Неизвестный исполнитель" }
             val album = item.optJSONArray("albums")?.optJSONObject(0)?.optString("title").orEmpty()
             return OnlineTrack(id, title, artist, album, item.optLong("durationMs", 0L))
+        }
+
+        fun parseArtists(json: String): List<OnlineArtist> {
+            val root = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
+            val results = root.optJSONObject("result")?.optJSONObject("artists")?.optJSONArray("results")
+                ?: return emptyList()
+            return buildList {
+                for (i in 0 until results.length()) {
+                    val raw = results.optJSONObject(i) ?: continue
+                    val item = raw.optJSONObject("artist") ?: raw
+                    val id = item.opt("id")?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: continue
+                    val name = item.optString("name").trim().takeIf { it.isNotEmpty() } ?: continue
+                    val albums = (raw.optJSONObject("counts") ?: item.optJSONObject("counts"))?.optInt("directAlbums", 0) ?: 0
+                    add(OnlineArtist(id = id, name = name, albumCount = albums))
+                }
+            }
+        }
+
+        fun parseAlbums(json: String): List<OnlineAlbum> {
+            val root = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
+            val results = root.optJSONObject("result")?.optJSONObject("albums")?.optJSONArray("results")
+                ?: return emptyList()
+            return albumsFromArray(results)
+        }
+
+        fun parseArtistAlbums(json: String): List<OnlineAlbum> {
+            val root = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
+            val result = root.opt("result") ?: return emptyList()
+            val array = when (result) {
+                is JSONArray -> result
+                is JSONObject -> result.optJSONArray("albums")
+                else -> null
+            } ?: return emptyList()
+            return albumsFromArray(array)
+        }
+
+        private fun albumsFromArray(array: JSONArray): List<OnlineAlbum> = buildList {
+            for (i in 0 until array.length()) {
+                albumFrom(array.optJSONObject(i))?.let { add(it) }
+            }
+        }
+
+        private fun albumFrom(obj: JSONObject?): OnlineAlbum? {
+            obj ?: return null
+            val id = obj.opt("id")?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: return null
+            val title = obj.optString("title").trim().takeIf { it.isNotEmpty() } ?: return null
+            val artists = obj.optJSONArray("artists")
+            val artist = buildList {
+                if (artists != null) for (i in 0 until artists.length()) {
+                    artists.optJSONObject(i)?.optString("name")?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+                }
+            }.joinToString(", ")
+            val year = obj.optInt("year", 0).takeIf { it > 0 }
+            val trackCount = obj.optInt("trackCount", obj.optInt("track_count", 0))
+            val version = obj.optString("version").trim().takeIf { it.isNotEmpty() && it != "null" }
+            return OnlineAlbum(id = id, title = title, artist = artist, year = year, trackCount = trackCount, version = version)
+        }
+
+        /** Треки альбома из `albums/{id}/with-tracks`: result.volumes — массивы треков по дискам. */
+        fun parseAlbumTracks(json: String): List<OnlineTrack> {
+            val root = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
+            val result = root.optJSONObject("result") ?: return emptyList()
+            val albumTitle = result.optString("title").trim()
+            val albumArtist = buildList {
+                val artists = result.optJSONArray("artists")
+                if (artists != null) for (i in 0 until artists.length()) {
+                    artists.optJSONObject(i)?.optString("name")?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+                }
+            }.joinToString(", ")
+            val volumes = result.optJSONArray("volumes") ?: return emptyList()
+            val out = ArrayList<OnlineTrack>()
+            for (v in 0 until volumes.length()) {
+                val volume = volumes.optJSONArray(v) ?: continue
+                for (i in 0 until volume.length()) {
+                    val item = volume.optJSONObject(i) ?: continue
+                    if (item.has("available") && !item.optBoolean("available", true)) continue
+                    val id = item.opt("id")?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: continue
+                    val title = item.optString("title").trim().takeIf { it.isNotEmpty() } ?: continue
+                    val artists = item.optJSONArray("artists")
+                    val artist = buildList {
+                        if (artists != null) for (j in 0 until artists.length()) {
+                            artists.optJSONObject(j)?.optString("name")?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+                        }
+                    }.joinToString(", ").ifBlank { albumArtist.ifBlank { "Неизвестный исполнитель" } }
+                    out += OnlineTrack(
+                        id = id,
+                        title = title,
+                        artist = artist,
+                        album = albumTitle,
+                        durationMs = item.optLong("durationMs", 0L),
+                    )
+                }
+            }
+            return out
         }
 
         fun parseDownloadInfo(json: String): Pair<Int, String>? {

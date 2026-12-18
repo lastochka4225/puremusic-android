@@ -2,7 +2,7 @@
 
 Обозначения: ✅ реализовано и проверено · 🟡 частично · ⬜ запланировано.
 
-Срез: Android **0.1.30** (versionCode 31, `applicationId = "com.salt.music"`), 180 JVM-тестов. Обновлено 2026-12-18 после раундов 0.1.21–0.1.30 (стемы, блик волны, 120 Гц, статус-бар в плеере, импорт папки, проверка обновлений, свайп вниз в плеере).
+Срез: Android **0.1.31** (versionCode 32, `applicationId = "com.salt.music"`), 185 JVM-тестов. Обновлено 2026-12-18 после раундов 0.1.21–0.1.31 (стемы, блик волны, 120 Гц, статус-бар в плеере, импорт папки, проверка обновлений, свайпы в плеере, поиск исполнителей/альбомов Яндекса и скачивание выбором/альбомом).
 
 ## 1. Library and files
 - ✅ SAF import of local audio + persistable URI permission
@@ -43,6 +43,7 @@
 - ✅ Jamendo search/streaming (user-supplied client_id)
 - ✅ SoundCloud search/streaming (user-supplied registered client_id; no key scraping)
 - ✅ Yandex Music search/streaming (user OAuth token; unofficial API; Plus needed for full tracks) — a token can be obtained via https://ym-token.marshal.dev/
+- ✅ Yandex Music catalog: search by artists (`search?type=artist`) and albums (`search?type=album`), artist albums (`artists/{id}/direct-albums`), album tracks across volumes (`albums/{id}/with-tracks`); track lists can be downloaded with multi-select (checkbox mode) or a whole album with progress; dedupe skips already-in-library tracks and duplicates inside the batch (`YandexCatalogTest`)
 - ✅ Dedicated «Яндекс Музыка» tab in Search (replaces the Internet Archive tab): with a token it loads «Мне нравится» first (`account/status` → `users/{uid}/likes/tracks` → `tracks?track-ids=…` in batches of 100, freshest first), 2+ typed characters switch the same tab to `/search?type=track` results; play resolves the stream via `download-info`, download saves to the library
 - ⬜ Bandcamp и YouTube/YouTube Music (нет публичного API аудио и поиска; обходы anti-bot / InnerTube не поддерживаются)
 - 🟡 Unified online search: local + «Яндекс Музыка» + online catalog tabs; the Internet Archive UI tab was replaced (client code kept, no tab); direct-stream downloads implemented
