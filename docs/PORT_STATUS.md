@@ -2,18 +2,20 @@
 
 Legend: ✅ implemented and build-verified · 🟡 partial · ⬜ planned
 
+Snapshot: Android **0.1.20** (versionCode 21, `applicationId = "com.salt.music"`), 133 JVM unit tests. Updated 2026-12-18 after the 0.1.11–0.1.20 rounds.
+
 ## 1. Library and files
 - ✅ SAF import of local audio + persistable URI permission
-- ✅ Open audio from other apps (`ACTION_VIEW`, singleTop + onNewIntent)
-- ✅ Room library, migrations v1→v2→v3→v4→v5→v6→v7→v8→v9, exported schema
+- ✅ Open audio from other apps (`ACTION_VIEW`, singleTop + onNewIntent); files that arrive with only a temporary grant are copied into `files/imports/` so they stay playable after restart, and removed together with the track
+- ✅ Room library, migrations v1→v2→v3→v4→v5→v6→v7→v8→v9→v10, exported schema
 - ✅ Title/artist/album/duration/size metadata, filename parsing
-- ✅ Embedded cover extraction and cached downsample display
+- ✅ Embedded cover extraction and cached downsample display (LruCache of decoded bitmaps + neighbour preload)
 - ✅ Auto cover loading from Deezer/iTunes with strict matching, background worker and manual batch fetch
 - ✅ Favorites, filtering, sorting, metadata editing, library deletion
 - ✅ Album and artist grouping with detail screens (case-insensitive grouping, play all, queue/like/playlist actions)
-- ✅ Adaptive launcher icon (vinyl + music note)
+- ✅ Adaptive launcher icon (vinyl + music note), monochrome layer for Android 13+
 - ✅ Playlists create/add/remove/delete/play
-- ✅ JSON metadata/favorites/playlists backup export+import
+- ✅ JSON backup export+import (metadata, favorites, playlists, podcast flag); «Экспорт» of the original file via SAF, «Поделиться» via FileProvider
 - ⬜ Library snapshots and full music-folder backup
 
 ## 2. Playback and queue
@@ -22,16 +24,19 @@ Legend: ✅ implemented and build-verified · 🟡 partial · ⬜ planned
 - ✅ Full Now Playing screen with seek, queue, mini-player
 - ✅ Playback progress persistence (Room v6) + resume-on-play, Home «Продолжить» section with progress bars
 - ✅ Play counts and local listening journal (play_events, 90-day retention); Settings shows 7-day stats, daily activity and top artists/tracks
-- ✅ LRCLIB lyrics dialog (plain or synced text, retry, loading/error states)
+- ✅ LRCLIB lyrics dialog with retry, local cache and synced highlighting: the active line is highlighted, auto-scroll keeps it three lines below the top, tapping a line seeks to that moment; plain lyrics fall back to text
 - ✅ Queue, current index and position persisted to preferences and restored paused after process death (skipped if service queue is already active)
 - 🟡 Gapless playback relies on ExoPlayer defaults
-- ✅ Overlapping crossfade with a second ExoPlayer deck (Off/2/4/6/8 s, beat-grid aligned, DSP processor clone, normalization-aware); swaps to the primary deck at ~90% of the fade
-- ⬜ Beat-phase alignment, harmonic/tempo matching
+- ✅ Overlapping crossfade with a second ExoPlayer deck (Off/2/4/6/8 s, DSP processor clone, normalization-aware): the next track is preloaded 700 ms before the fade, fade progress is driven by the primary remaining time, the switch back to the primary happens at 90 % of the fade with a 260 ms handoff, and alignment adapts to a 15 ms tolerance
+- ✅ Grid-aligned fade length: boundary chosen from downbeats (when downbeat confidence ≥ 0.15) or beats nearest to the base duration, fade clamped to 1.5–15 s
+- ✅ Play/pause icon follows `playWhenReady`, so the button does not blink while a track is buffering
+- ✅ Track-switch animation in Now Playing (cover scale/fade/slide in queue direction, title/artist slide) and mini-player title crossfade; artwork decode cache + preload removes placeholder flicker
+- ⬜ Beat-phase alignment, harmonic/tempo matching (approximate: crossfade boundary snaps to the grid, mashup layers auto-varispeed)
 
 ## 3. Search and discovery
 - ✅ Local fuzzy search with RU↔EN transliteration, layout switch, typo tolerance
 - ✅ Search history (local, last 12 unique queries, chips in Search + clear)
-- ✅ Local «Моя волна»
+- ✅ Local «Моя волна» with 8 mood presets: «Настроить» on the Home card opens picture cards (Сбалансированное, Спокойное, Светлое, Энергичное, Грустное, Ночное, Новое, Знакомое); «Применить» saves the mood, rebuilds the wave and starts playback immediately, «Сбросить» returns to neutral; the mood is persisted and shown under «Моя волна». Scoring weights tempo (BPM), energy (LUFS/loudness), valence (major/minor key) and novelty (liked/played). The «Радио» tile in Now Playing starts «Моя волна»
 - ✅ «На каждый день» (плейлист дня): план на день (25 треков / до 100 мин) из корзин «знакомые» (лайки и игранные за 14 дней), «забытые» (60+ дней не трогали) и «библиотека»; вчерашнее не повторяется, «Обновить» уводит заменённые треки в конец, порядок — дуга энергии (тихо → пик на 60 % → тихо) с гармоническим порядком соседей по анализам BPM/Camelot/энерго-секциям; план хранится на день в prefs, экран «На каждый день» с карточкой на Главной
 - ✅ Internet Archive online search + direct streaming playback, license link shown
 - ✅ Jamendo search/streaming (user-supplied client_id)
@@ -61,17 +66,24 @@ Legend: ✅ implemented and build-verified · 🟡 partial · ⬜ planned
 - ✅ Blind A/B taste calibration (up to 10 randomized comparisons with ±3 dB probes, live DSP preview, apply/cancel)
 - ⬜ Koyama sequential line search / Gaussian-process Bayesian fitting
 - ⬜ True-peak lookahead limiter
-- ⬜ Offline bundled catalog and taste calibration
+- ⬜ Offline bundled AutoEQ/RTINGS catalog
 - ⬜ Opus/CAF-style storage policy, quality slider, repacking, storage budget
 - ⬜ Cover repair/square covers/dominant-colour storage
 
 ## 5. Analysis and creative tools
-- 🟡 BPM (onset-flux autocorrelation), key/Camelot (chromagram + Krumhansl profiles), RMS/peak levels, beat grid (period/phase) and 15-second energy sections implemented and tested on synthetic signals; BPM/key badges, tempo sorting and Camelot/tempo-aware My Wave are wired; automatic sequential analysis of new local tracks with Settings toggle/status; batch «Переанализировать все треки» with progress
-- ✅ Стили трека («Сделать версию…» в плеере): Nightcore, Sped up, Slowed + reverb, Daycore, Super slowed, Lo-fi, Vaporwave, 8D, Bass boosted, «Из другой комнаты» — офлайн-рендер в WAV (files/renders) и добавление в библиотеку как «Название (стиль)»; вариспид, биквады, 8D-панорама (ITD + тень головы), реверб по комнатам, wow/flutter, хорус, бит-краш, сатурация, треск, мягкий лимитер; сила 0…100 %
-- ✅ Миксап (первый срез): «Смешать два трека» из плеера — слои параллельно, темп проекта по первому треку (округление до 0.5 BPM), авто-скорость ±16 % с октавой, старт по beatOffset из анализа, гейны и фейды, микс в WAV 48 кГц → библиотека «A × B (миксап)»; `MashupTimeline` (autoRate, overlap, layout CHAIN/LAYER, lengthBeats), `MashupPlanner`, `MashupRenderer` + JVM-тесты
-- ⬜ Полный редактор миксапов: интерактивный таймлайн/обрезка клипов, сдвиг тона (авто ±3 полутона), live-превью, сохранение проектов, экспорт проекта, стили на стемах («Минус», «Акапелла» — нужны стемы) и Chopped & Screwed (нужна рубка по тактам)
-- ⬜ HTDemucs stem separation (CoreML → ONNX/TFLite conversion required)
-- ⬜ Live cover animations
+- ✅ On-device full-track analysis (library menu → «Анализ трека»): whole file decoded up to 20 min (~11 kHz streaming resample, progress reported in the dialog); BPM (onset-flux autocorrelation), key/Camelot (chromagram + Krumhansl profiles), RMS/peak levels, integrated LUFS (BS.1770 gating), approximate 4× oversampled true peak, beat grid (period/phase + beat times list), downbeat phase/meter/confidence from low-band energy, and 15 s energy sections; stored in Room v10
+- ✅ Automatic sequential analysis of new local tracks with Settings toggle/status; batch «Переанализировать все треки» with remaining/total progress; manual and automatic runs share a mutex
+- ✅ Analysis drives the UI: BPM/key badges in track rows, «Темп» library sorting, beat-grid crossfade snapping, Chopped & Screwed grid requirement, «Моя волна» mood scoring
+- ✅ Стили трека («Сделать версию…» в плеере): Nightcore, Sped up, Slowed + reverb, Daycore, Super slowed, Lo-fi, Vaporwave, 8D, Bass boosted, «Из другой комнаты», Chopped & Screwed — офлайн-рендер в WAV (files/renders) и добавление в библиотеку как «Название (стиль)»; вариспид, биквады, 8D-панорама (ITD + тень головы), реверб по комнатам, wow/flutter, хорус, бит-краш, сатурация, треск, мягкий лимитер; сила 0…100 %
+- ✅ Chopped & Screwed по сетке долей: рубит последний такт каждой группы тактов, повторяет пару долей, дробит полу-доли (план реза + `ChopperEffect` с 240-кадровым рампом; `StyleChopTest`); диалог отключает стиль, пока нет свежей сетки долей
+- ✅ «Минус» и «Акапелла» в диалоге стилей отключены с честной подсказкой «нужны стемы»
+- ✅ Миксап-редактор: «Смешать два трека» из плеера — интерактивный таймлайн по тактам (ручки длины, начала и конца клипа, −/+ такты), сдвиг тона ±3 полутона на слой (гранулярный питч-шифтер), 20-секундное превью (MediaPlayer), сохранение/замена/загрузка/удаление проектов (JSON в prefs); темп проекта по первому треку (сетка из анализа, округление до 0.5 BPM), авто-скорость ±16 % с октавой, старт по первой доле, гейны 0.90/0.85, фейды 20 мс / 2 с, мягкий лимитер; микс в WAV 48 кГц → библиотека «A × B (миксап)»; `MashupTimeline`, `MashupPlanner`, `MashupRenderer` + JVM-тесты
+- ✅ Live cover animations («Живая обложка»): Выключено / Дыхание / Ореол / Пульс / Рябь / Спектр / Волна / Аура / Винил / Авто, ползунок силы, настройки сохраняются; обложка реагирует на звук через `LiveCoverAudioProcessor` (bass/low/mid/high meter из DSP-цепочки)
+- ✅ Track-switch и play/pause polish (см. раздел 2)
+- ⬜ HTDemucs stem separation (CoreML → ONNX/TFLite conversion required) и стили на стемах («Минус», «Акапелла»)
+- ⬜ Экспорт/импорт проекта миксапа файлом, обрезка клипов с точностью меньше такта, live-превью во время воспроизведения
+- ⬜ Word-level karaoke, ручной сдвиг тайминга лирики, пользовательские файлы текстов
+- ⬜ Отдельные профили/палитры live-обложек на трек и точное совпадение стиля с iOS
 
 ## 6. Podcasts, recognition, sharing
 - ✅ Podcast flag per track (manual toggle, backup), «Подкасты» library shelf with progress bars, resume position, ±seek (−15 s / +30 s) and playback speed cycling in Now Playing
@@ -85,7 +97,9 @@ Legend: ✅ implemented and build-verified · 🟡 partial · ⬜ planned
 - ⬜ M4A/AAC transcode export
 
 ## 7. Platform integrations
-- ✅ Android notification + MediaSession
+- ✅ Android notification + MediaSession (custom `PureMusicNotificationProvider`, channel `puremusic_playback`)
+- ✅ vivo OriginOS Origin Island support: built as `com.salt.music` (whitelisted package) — status-bar capsule, expanded island and Origin Player card driven by the standard MediaSession; Settings.Secure `MusicWidgetMix_MusicSource` switched to the app on this device
+- ✅ Monochrome launcher icon layer (Android 13+)
 - ⬜ Quick Settings tile / widget for recognition
 - ⬜ Android Auto / automotive browse tree
-- ⬜ Import/export of audio files to user folders
+- 🟡 Import/export to user folders: original file export and share are done; folder-level import/export and batch export are not
