@@ -222,7 +222,7 @@ fun SearchScreen(
                             yandexSelectionMode = !yandexSelectionMode
                             yandexSelectedIds = emptySet()
                         },
-                        onDownloadSelected = { vm.downloadYandexSelection(tracks.filter { it.id in yandexSelectedIds }) },
+                        onDownloadSelected = { vm.downloadYandexSelection(tracks.filter { it.id in yandexSelectedIds }, openedAlbum) },
                         onClear = { yandexSelectedIds = emptySet() },
                     )
                     when {

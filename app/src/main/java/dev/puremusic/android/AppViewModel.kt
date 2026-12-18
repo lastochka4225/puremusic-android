@@ -1916,15 +1916,31 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Скачать альбом целиком (по порядку, без повторов и без уже имеющихся треков). */
     fun downloadYandexAlbum(album: OnlineAlbum, tracks: List<OnlineTrack>) {
-        downloadYandexBatch(tracks)
+        downloadYandexBatch(
+            tracks,
+            albumArtist = album.artist.takeIf { it.isNotBlank() },
+            albumTitle = album.title.takeIf { it.isNotBlank() },
+        )
     }
 
-    /** Скачать отмеченные треки из списка Яндекса. */
-    fun downloadYandexSelection(tracks: List<OnlineTrack>) {
-        downloadYandexBatch(tracks)
+    /**
+     * Скачать отмеченные треки из списка Яндекса. Если выбор сделан внутри альбома,
+     * передаём его исполнителя/название, чтобы все треки альбома получили одного
+     * исполнителя и не разваливались в библиотеке на разные альбомы.
+     */
+    fun downloadYandexSelection(tracks: List<OnlineTrack>, album: OnlineAlbum? = null) {
+        downloadYandexBatch(
+            tracks,
+            albumArtist = album?.artist?.takeIf { it.isNotBlank() },
+            albumTitle = album?.title?.takeIf { it.isNotBlank() },
+        )
     }
 
-    private fun downloadYandexBatch(tracks: List<OnlineTrack>) {
+    private fun downloadYandexBatch(
+        tracks: List<OnlineTrack>,
+        albumArtist: String? = null,
+        albumTitle: String? = null,
+    ) {
         if (tracks.isEmpty()) {
             _message.value = "Не выбрано ни одного трека"
             return
@@ -1961,8 +1977,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         TrackEntity(
                             uri = Uri.fromFile(downloaded.file).toString(),
                             title = track.title,
-                            artist = track.artist,
-                            album = track.album.ifBlank { yandex.title },
+                            artist = albumArtist ?: track.artist,
+                            album = track.album.ifBlank { albumTitle ?: yandex.title },
                             durationMs = track.durationMs,
                             sizeBytes = downloaded.sizeBytes,
                             filename = downloaded.file.name,
