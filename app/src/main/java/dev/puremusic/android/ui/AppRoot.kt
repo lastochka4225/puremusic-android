@@ -249,6 +249,7 @@ fun AppRoot(vm: AppViewModel) {
         if (tracks.isNotEmpty()) vm.ensureDailyWave()
     }
 
+    val currentTrack = tracks.firstOrNull { it.uri == player.mediaId }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Scaffold(
             containerColor = Color.Transparent,
@@ -460,9 +461,52 @@ fun AppRoot(vm: AppViewModel) {
             }
             }
         }
+        if (showNowPlaying && player.hasMedia) {
+            NowPlayingDialog(
+                player = player,
+                onDismiss = { showNowPlaying = false },
+                onTogglePlay = vm::togglePlayPause,
+                onPrevious = vm::skipPrevious,
+                onNext = vm::skipNext,
+                onSeek = vm::seekTo,
+                onSeekBy = vm::seekBy,
+                onCycleSpeed = vm::cycleSpeed,
+                onToggleShuffle = vm::toggleShuffle,
+                onCycleRepeat = vm::cycleRepeatMode,
+                onPlayAt = vm::playQueueAt,
+                onRemoveFromQueue = vm::removeQueueItem,
+                onSaveQueueAsPlaylist = vm::saveQueueAsPlaylist,
+                onOpenEqualizer = { showEqualizer = true },
+                onOpenLyrics = {
+                    vm.fetchLyrics()
+                    showLyrics = true
+                },
+                onPlayRadio = vm::playMyWave,
+                onOpenStyles = {
+                    if (currentTrack != null) {
+                        vm.clearStyleRender()
+                        styleTrack = currentTrack
+                    } else {
+                        vm.notify("Стили доступны для треков из библиотеки")
+                    }
+                },
+                onOpenMashup = {
+                    if (currentTrack != null) {
+                        vm.clearMashupRender()
+                        mashupTrackA = currentTrack
+                    } else {
+                        vm.notify("Миксап доступен для треков из библиотеки")
+                    }
+                },
+                isLiked = currentTrack?.liked == true,
+                onToggleLike = { currentTrack?.let { vm.toggleLike(it.uri) } },
+                qualityLabel = currentTrack?.let { track ->
+                    track.mime?.substringAfter('/')?.uppercase() ?: "Локальный файл"
+                } ?: "Поток",
+            )
+        }
     }
 
-    val currentTrack = tracks.firstOrNull { it.uri == player.mediaId }
     updateInfo?.let { info ->
         val uriHandler = LocalUriHandler.current
         AlertDialog(
@@ -494,50 +538,6 @@ fun AppRoot(vm: AppViewModel) {
             dismissButton = {
                 TextButton(onClick = vm::dismissUpdate) { Text("Позже") }
             },
-        )
-    }
-    if (showNowPlaying && player.hasMedia) {
-        NowPlayingDialog(
-            player = player,
-            onDismiss = { showNowPlaying = false },
-            onTogglePlay = vm::togglePlayPause,
-            onPrevious = vm::skipPrevious,
-            onNext = vm::skipNext,
-            onSeek = vm::seekTo,
-            onSeekBy = vm::seekBy,
-            onCycleSpeed = vm::cycleSpeed,
-            onToggleShuffle = vm::toggleShuffle,
-            onCycleRepeat = vm::cycleRepeatMode,
-            onPlayAt = vm::playQueueAt,
-            onRemoveFromQueue = vm::removeQueueItem,
-            onSaveQueueAsPlaylist = vm::saveQueueAsPlaylist,
-            onOpenEqualizer = { showEqualizer = true },
-            onOpenLyrics = {
-                vm.fetchLyrics()
-                showLyrics = true
-            },
-            onPlayRadio = vm::playMyWave,
-            onOpenStyles = {
-                if (currentTrack != null) {
-                    vm.clearStyleRender()
-                    styleTrack = currentTrack
-                } else {
-                    vm.notify("Стили доступны для треков из библиотеки")
-                }
-            },
-            onOpenMashup = {
-                if (currentTrack != null) {
-                    vm.clearMashupRender()
-                    mashupTrackA = currentTrack
-                } else {
-                    vm.notify("Миксап доступен для треков из библиотеки")
-                }
-            },
-            isLiked = currentTrack?.liked == true,
-            onToggleLike = { currentTrack?.let { vm.toggleLike(it.uri) } },
-            qualityLabel = currentTrack?.let { track ->
-                track.mime?.substringAfter('/')?.uppercase() ?: "Локальный файл"
-            } ?: "Поток",
         )
     }
 

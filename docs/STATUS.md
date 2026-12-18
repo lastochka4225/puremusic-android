@@ -2,7 +2,7 @@
 
 Обозначения: ✅ реализовано и проверено · 🟡 частично · ⬜ запланировано.
 
-Срез: Android **0.1.27** (versionCode 28, `applicationId = "com.salt.music"`), 180 JVM-тестов. Обновлено 2026-12-18 после раундов 0.1.21–0.1.27 (стемы, блик волны, 120 Гц, статус-бар в плеере, импорт папки, проверка обновлений).
+Срез: Android **0.1.28** (versionCode 29, `applicationId = "com.salt.music"`), 180 JVM-тестов. Обновлено 2026-12-18 после раундов 0.1.21–0.1.28 (стемы, блик волны, 120 Гц, статус-бар в плеере, импорт папки, проверка обновлений, адаптивность под малые экраны).
 
 ## 1. Library and files
 - ✅ SAF import of local audio + persistable URI permission
@@ -103,7 +103,7 @@
 ## 7. Platform integrations
 - ✅ Android notification + MediaSession (custom `PureMusicNotificationProvider`, channel `puremusic_playback`)
 - ✅ Update check on launch: GitHub latest release (anon API), at most once per 24 h; dialog with «Скачать» only when a newer version exists (`UpdateCheck`, `UpdateChecker`)
-- ✅ Now Playing is edge-to-edge: the full-screen dialog window is stretched to the display and its frame insets disabled (`fitInsetsTypes = 0`, `layoutInDisplayCutoutMode = always`, transparent window background), so the scene gradient draws behind the status bar with white icons and no black band; content still respects `statusBarsPadding`/`navigationBarsPadding`
+- ✅ Now Playing is an in-window full-screen layer (not a separate dialog window): edge-to-edge with the scene gradient behind the status bar on every Android version, sits above the bottom navigation, BackHandler closes it; on small screens a compact layout shrinks cover, title and paddings (BoxWithConstraints `compact`), dialog card heights are capped to 90 % of screen height (style, mashup, wave mood)
 - ✅ 120 Hz-ready rendering: display's highest refresh rate requested via `preferredRefreshRate` (Android 11+) / highest-frequency display mode (older); custom animations advanced by `withFrameNanos` with state read only in draw/layer phase (no per-frame recomposition), glass backdrop re-recorded ≤ 60 Hz while UI draws at full rate, home card animation paused when covered by full-screen dialogs. Measured on vivo X200 Pro (mode 1440×3168@120): 8.3 ms vsync, Home animation ~117–121 fps with 1–2 % janky frames, Now Playing live cover ~120 fps, scrolling 120 Hz with ~7 % janky frames (mostly touch-input latency).
 - ✅ vivo OriginOS Origin Island support: built as `com.salt.music` (whitelisted package) — status-bar capsule, expanded island and Origin Player card driven by the standard MediaSession; Settings.Secure `MusicWidgetMix_MusicSource` switched to the app on this device
 - ✅ Monochrome launcher icon layer (Android 13+)

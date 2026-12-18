@@ -1,10 +1,9 @@
 package dev.puremusic.android.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.BoxWithConstraints
+
 import android.graphics.Color as AndroidColor
-import android.graphics.drawable.ColorDrawable
-import android.os.Build
-import android.view.Gravity
-import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -84,16 +83,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.Player
 import dev.puremusic.android.data.formatDuration
 import dev.puremusic.android.playback.PlayerUiState
@@ -154,56 +147,14 @@ fun NowPlayingDialog(
 
     val queueHeaderIndex = 6 + (if (player.isPodcast) 1 else 0)
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
+    BackHandler(onBack = onDismiss)
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(sceneAnimated, Color(0xFF08080A))),
         ),
     ) {
-        val dialogView = LocalView.current
-        val dialogWindow = remember(dialogView) { findDialogWindow(dialogView) }
-        // Окно плеера рисуется под системными панелями: статус-бар становится прозрачным
-        // и показывает тот же сцено-градиент, что и весь экран, с белыми значками.
-        DisposableEffect(dialogWindow) {
-            dialogWindow?.let { window ->
-                window.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
-                // Диалоговое окно по умолчанию обёрнуто по высоте, центрировано и обрезано
-                // системными панелями (рамка ниже статус-бара). Растягиваем его на весь экран
-                // и отключаем системные inset-поля, чтобы сцено-градиент заходил под статус-бар.
-                val attrs = window.attributes
-                attrs.width = android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                attrs.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                attrs.gravity = Gravity.TOP or Gravity.START
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    attrs.fitInsetsTypes = 0
-                    attrs.layoutInDisplayCutoutMode =
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                }
-                window.attributes = attrs
-                window.setLayout(
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                )
-                WindowCompat.setDecorFitsSystemWindows(window, false)
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                    @Suppress("DEPRECATION")
-                    window.statusBarColor = AndroidColor.TRANSPARENT
-                    @Suppress("DEPRECATION")
-                    window.navigationBarColor = AndroidColor.TRANSPARENT
-                }
-                val controller = WindowInsetsControllerCompat(window, dialogView)
-                controller.isAppearanceLightStatusBars = false
-                controller.isAppearanceLightNavigationBars = false
-            }
-            onDispose { }
-        }
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(sceneAnimated, Color(0xFF08080A))),
-            ),
-        ) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        val compact = maxHeight < 720.dp || maxWidth < 360.dp
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -227,7 +178,7 @@ fun NowPlayingDialog(
                     state = listState,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(start = if (compact) 16.dp else 22.dp, end = if (compact) 16.dp else 22.dp, top = if (compact) 4.dp else 8.dp, bottom = if (compact) 16.dp else 28.dp),
                 ) {
                     item(key = "cover") {
                         Column(
@@ -260,7 +211,7 @@ fun NowPlayingDialog(
                                         enter togetherWith exit
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth(0.90f).aspectRatio(1f),
+                                modifier = Modifier.fillMaxWidth(if (compact) 0.72f else 0.90f).aspectRatio(1f),
                                 contentAlignment = Alignment.Center,
                                 label = "coverTransition",
                             ) { key ->
@@ -288,7 +239,7 @@ fun NowPlayingDialog(
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
                             Surface(
                                 onClick = { showLiveCoverSettings = true },
                                 shape = RoundedCornerShape(50),
@@ -342,7 +293,7 @@ fun NowPlayingDialog(
                                 Column(Modifier.fillMaxWidth()) {
                                     Text(
                                         key.title.ifBlank { "Ничего не играет" },
-                                        style = MaterialTheme.typography.headlineMedium,
+                                        style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
                                         maxLines = 2,
@@ -420,8 +371,8 @@ fun NowPlayingDialog(
                     item(key = "controls") {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(top = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 10.dp),
+                            modifier = Modifier.padding(top = if (compact) 8.dp else 12.dp),
                         ) {
                             IconButton(onClick = onToggleShuffle) {
                                 Icon(
@@ -594,7 +545,6 @@ fun NowPlayingDialog(
                 }
             }
         }
-    }
     if (showSavePlaylistDialog) {
         AlertDialog(
             onDismissRequest = { showSavePlaylistDialog = false },
@@ -686,16 +636,3 @@ private fun formatSpeed(speed: Float): String =
         String.format(java.util.Locale.US, "%.2f", speed).trimEnd('0').trimEnd('.')
     }
 
-private fun findDialogWindow(view: android.view.View): android.view.Window? {
-    var parent = view.parent
-    while (parent != null) {
-        if (parent is DialogWindowProvider) return parent.window
-        parent = (parent as? android.view.View)?.parent ?: break
-    }
-    var context = view.context
-    while (context is android.content.ContextWrapper) {
-        if (context is android.app.Dialog) return context.window
-        context = context.baseContext
-    }
-    return null
-}

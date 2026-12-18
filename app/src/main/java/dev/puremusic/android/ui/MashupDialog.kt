@@ -1,5 +1,7 @@
 package dev.puremusic.android.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -115,7 +117,9 @@ fun MashupDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(max = 780.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(
+                max = minOf(780.dp, (LocalConfiguration.current.screenHeightDp * 0.9f).dp),
+            ),
             shape = RoundedCornerShape(24.dp),
             color = Color(0xFF161618),
         ) {

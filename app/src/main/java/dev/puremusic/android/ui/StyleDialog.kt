@@ -1,5 +1,7 @@
 package dev.puremusic.android.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,7 +72,9 @@ fun TrackStyleDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(max = 760.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(
+                max = minOf(760.dp, (LocalConfiguration.current.screenHeightDp * 0.9f).dp),
+            ),
             shape = RoundedCornerShape(24.dp),
             color = Color(0xFF161618),
         ) {
