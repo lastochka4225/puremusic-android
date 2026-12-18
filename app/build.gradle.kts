@@ -16,8 +16,8 @@ android {
         applicationId = "com.salt.music"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "0.1.20"
+        versionCode = 22
+        versionName = "0.1.21"
     }
 
     buildFeatures { compose = true; buildConfig = true }
@@ -63,6 +63,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.google.guava:guava:33.3.1-android")
+    // HTDemucs v4 stem separation on device (ONNX model downloaded on demand, MIT-licensed)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

@@ -51,13 +51,20 @@ fun TrackStyleDialog(
     track: TrackEntity,
     state: StyleRenderUiState,
     gridAvailable: Boolean = true,
+    modelInstalled: Boolean = true,
+    stemsReady: Boolean = false,
+    stemsBusy: Boolean = false,
+    stemsProgress: Float = 0f,
+    stemsError: String? = null,
+    onSeparateStems: () -> Unit = {},
+    onCancelStems: () -> Unit = {},
     onStart: (TrackStyle, Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var selected by rememberSaveable { mutableStateOf(TrackStyle.NIGHTCORE) }
     var intensity by rememberSaveable { mutableStateOf(TrackStyle.DEFAULT_INTENSITY) }
-    val busy = state.running || state.doneTitle != null
-    val selectedAvailable = selected.supported && (!selected.needsGrid || gridAvailable)
+    val busy = state.running || state.doneTitle != null || stemsBusy
+    val selectedAvailable = selected.supported && (!selected.needsGrid || gridAvailable) && (!selected.needsStems || stemsReady)
     Dialog(
         onDismissRequest = { if (!state.running) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -96,10 +103,15 @@ fun TrackStyleDialog(
                 )
                 TrackStyle.values().forEach { style ->
                     val isSelected = selected == style
-                    val available = style.supported && (!style.needsGrid || gridAvailable)
+                    val available = style.supported && (!style.needsGrid || gridAvailable) && (!style.needsStems || stemsReady)
                     val hint = when {
                         !style.supported -> style.hint
                         style.needsGrid && !gridAvailable -> "сначала нужен анализ с сеткой долей"
+                        style.needsStems && !stemsReady -> when {
+                            stemsBusy -> "разделение на стемы… ${(stemsProgress * 100).roundToInt()}%"
+                            modelInstalled -> "нужны стемы — разделите трек"
+                            else -> "нужна модель HTDemucs (Настройки → Стемы)"
+                        }
                         else -> null
                     }
                     Row(
@@ -129,6 +141,69 @@ fun TrackStyleDialog(
                             )
                         }
                     }
+                }
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 10.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        "Стемы",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFF8E8E93),
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                    when {
+                            stemsBusy -> {
+                                Text("Разделение на стемы… ${(stemsProgress * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                                LinearProgressIndicator(
+                                    progress = { stemsProgress },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                )
+                                Text(
+                                    "HTDemucs работает на устройстве: трек делится на ударные, бас, остальное и вокал",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFB8B8BE),
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                                OutlinedButton(onClick = onCancelStems, modifier = Modifier.padding(top = 8.dp)) {
+                                    Text("Отменить разделение")
+                                }
+                            }
+                            stemsReady -> {
+                                Text(
+                                    "Стемы готовы: «Минус» и «Акапелла» доступны",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(0xFF34C759),
+                                )
+                            }
+                            else -> {
+                                Button(
+                                    onClick = onSeparateStems,
+                                    enabled = modelInstalled && !busy,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text("Разделить на стемы")
+                                }
+                                if (!modelInstalled) {
+                                    Text(
+                                        "Сначала скачайте модель HTDemucs в Настройках → Стемы",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFFB8B8BE),
+                                        modifier = Modifier.padding(top = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+                        stemsError?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFFF9F0A),
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
                 }
                 Text(
                     "Сила: ${(intensity * 100).roundToInt()}%",

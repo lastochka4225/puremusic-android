@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -55,6 +56,8 @@ import dev.puremusic.android.BuildConfig
 import dev.puremusic.android.CoverFetchStatus
 import dev.puremusic.android.ProviderSettings
 import dev.puremusic.android.ReanalysisStatus
+import dev.puremusic.android.StemModelUiState
+import dev.puremusic.android.StemSeparationUiState
 import dev.puremusic.android.data.PlaylistEntity
 import dev.puremusic.android.data.TrackEntity
 import dev.puremusic.android.domain.ListeningStats
@@ -65,6 +68,7 @@ import dev.puremusic.android.domain.podcastThresholdLabel
 import dev.puremusic.android.domain.sleepTimerLabel
 import dev.puremusic.android.playback.PlayerUiState
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
@@ -106,6 +110,13 @@ fun SettingsScreen(
     sleepRemainingMs: Long,
     onCycleSleepTimer: () -> Unit,
     onShareLibraryCard: () -> Unit,
+    stemModel: StemModelUiState,
+    stemSeparation: StemSeparationUiState,
+    onDownloadStemModel: () -> Unit,
+    onCancelStemDownload: () -> Unit,
+    onDeleteStemModel: () -> Unit,
+    onClearStemCache: () -> Unit,
+    onCancelStemSeparation: () -> Unit,
 ) {
     val likedCount = tracks.count { it.liked }
     val totalBytes = tracks.sumOf { it.sizeBytes }
@@ -200,6 +211,92 @@ fun SettingsScreen(
                         },
                     )
                 }
+            }
+        }
+
+        item {
+            SettingsGroup(title = "Стемы") {
+                Text(
+                    when {
+                        stemModel.downloading -> "Загрузка модели HTDemucs… ${stemModel.progress}%"
+                        stemModel.installed -> "Модель HTDemucs v4: ${formatBytes(stemModel.sizeBytes)}"
+                        else -> "Модель HTDemucs v4 не скачана (158 МБ)"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                )
+                if (stemModel.downloading) {
+                    LinearProgressIndicator(
+                        progress = { stemModel.progress / 100f },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    )
+                    OutlinedButton(
+                        onClick = onCancelStemDownload,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    ) { Text("Отменить загрузку") }
+                } else if (stemModel.installed) {
+                    OutlinedButton(
+                        onClick = onDeleteStemModel,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    ) { Text("Удалить модель") }
+                } else {
+                    Button(
+                        onClick = onDownloadStemModel,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    ) { Text("Скачать модель HTDemucs (158 МБ)") }
+                }
+                stemModel.error?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFFF9F0A),
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                Text(
+                    "Разделение на стемы идёт на устройстве без интернета: ударные, бас, остальное и вокал. " +
+                        "Модель ONNX (MIT, StemSplit) скачивается один раз и проверяется по SHA-256.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF8E8E93),
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                if (stemSeparation.busy) {
+                    Text(
+                        "Разделение: ${(stemSeparation.progress * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                    LinearProgressIndicator(
+                        progress = { stemSeparation.progress },
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    )
+                    OutlinedButton(
+                        onClick = onCancelStemSeparation,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    ) { Text("Отменить разделение") }
+                }
+                stemSeparation.error?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFFF9F0A),
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                Spacer(Modifier.padding(top = 6.dp))
+                InfoRow("Кэш стемов", "${formatBytes(stemSeparation.cacheBytes)} · ${stemSeparation.cachedCount} трек(ов)")
+                Button(
+                    onClick = onClearStemCache,
+                    enabled = stemSeparation.cachedCount > 0 && !stemSeparation.busy,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                ) { Text("Очистить кэш стемов") }
+                Text(
+                    "Стили «Минус» и «Акапелла» в «Сделать версию…» доступны после разделения трека на стемы.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF8E8E93),
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
         }
 

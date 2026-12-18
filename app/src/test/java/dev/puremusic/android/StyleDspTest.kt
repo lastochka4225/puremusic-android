@@ -80,7 +80,7 @@ class StyleDspTest {
 
         assertEquals(10.0, StylePresets.params(TrackStyle.EIGHT_D, 0f).pan8D!!.periodSeconds, 1e-9)
         assertEquals("Песня (nightcore)", TrackStyle.titleOf("Песня", TrackStyle.NIGHTCORE))
-        assertTrue(TrackStyle.MINUS.hint != null && !TrackStyle.MINUS.supported)
+        assertTrue(TrackStyle.MINUS.needsStems && TrackStyle.MINUS.supported && TrackStyle.MINUS.hint != null)
     }
 
     @Test

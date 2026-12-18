@@ -95,6 +95,8 @@ fun AppRoot(vm: AppViewModel) {
     val tracks by vm.tracks.collectAsState()
     val dailyState by vm.dailyState.collectAsState()
     val styleRender by vm.styleRender.collectAsState()
+    val stemModel by vm.stemModel.collectAsState()
+    val stemSeparation by vm.stemSeparation.collectAsState()
     val mashupRender by vm.mashupRender.collectAsState()
     val waveMood by vm.waveMood.collectAsState()
     val mashupPreview by vm.mashupPreview.collectAsState()
@@ -413,6 +415,13 @@ fun AppRoot(vm: AppViewModel) {
                 sleepRemainingMs = sleepRemainingMs,
                 onCycleSleepTimer = vm::cycleSleepTimer,
                 onShareLibraryCard = vm::shareLibraryCard,
+                stemModel = stemModel,
+                stemSeparation = stemSeparation,
+                onDownloadStemModel = vm::downloadStemModel,
+                onCancelStemDownload = vm::cancelStemModelDownload,
+                onDeleteStemModel = vm::deleteStemModel,
+                onClearStemCache = vm::clearStemCache,
+                onCancelStemSeparation = vm::cancelStemSeparation,
                 )
             }
             }
@@ -472,6 +481,13 @@ fun AppRoot(vm: AppViewModel) {
                 track = track,
                 state = styleRender,
                 gridAvailable = analyses[track.uri]?.beatTimesMs?.isNotBlank() == true,
+                modelInstalled = stemModel.installed,
+                stemsReady = track.uri in stemSeparation.readyUris,
+                stemsBusy = stemSeparation.busy && stemSeparation.trackUri == track.uri,
+                stemsProgress = if (stemSeparation.trackUri == track.uri) stemSeparation.progress else 0f,
+                stemsError = if (stemSeparation.trackUri == track.uri) stemSeparation.error else null,
+                onSeparateStems = { vm.separateStems(track) },
+                onCancelStems = vm::cancelStemSeparation,
                 onStart = { style, intensity -> vm.renderTrackStyle(track, style, intensity) },
                 onDismiss = {
                     styleTrack = null

@@ -38,6 +38,10 @@ import dev.puremusic.android.domain.isAutoAnalyzable
 import dev.puremusic.android.domain.nextUnanalyzedTrack
 import dev.puremusic.android.audio.MashupRenderer
 import dev.puremusic.android.audio.StyleRenderer
+import dev.puremusic.android.audio.StemStyleRenderer
+import dev.puremusic.android.domain.StemKeys
+import dev.puremusic.android.separation.StemModelStore
+import dev.puremusic.android.separation.StemSeparator
 import dev.puremusic.android.domain.DailyWave
 import dev.puremusic.android.domain.DailyWaveUiState
 import dev.puremusic.android.domain.MashupConstants
@@ -189,6 +193,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var dailyJob: Job? = null
     private val _styleRender = MutableStateFlow(StyleRenderUiState())
     val styleRender: StateFlow<StyleRenderUiState> = _styleRender.asStateFlow()
+
+    private val stemModelStore = StemModelStore(application)
+    private val stemSeparator = StemSeparator(application, stemModelStore)
+    private val _stemModel = MutableStateFlow(
+        StemModelUiState(installed = stemModelStore.isInstalled(), sizeBytes = stemModelStore.sizeBytes()),
+    )
+    val stemModel: StateFlow<StemModelUiState> = _stemModel.asStateFlow()
+    private var stemModelJob: Job? = null
+    private val _stemSeparation = MutableStateFlow(StemSeparationUiState())
+    val stemSeparation: StateFlow<StemSeparationUiState> = _stemSeparation.asStateFlow()
+    private var stemSeparationJob: Job? = null
     private val _waveMood = MutableStateFlow(decodeWaveMood(prefs.getString("wave_mood", null)))
     val waveMood: StateFlow<WaveMood> = _waveMood.asStateFlow()
     private val _mashupRender = MutableStateFlow(MashupRenderUiState())
@@ -317,6 +332,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         loadEqProfiles()
+        refreshStemCacheState()
+        viewModelScope.launch {
+            tracks.collect { refreshStemCacheState() }
+        }
         _streamCacheSize.value = StreamCache.sizeBytes(application)
         QueuePersistence.decode(prefs.getString("saved_queue", null))?.let { saved ->
             playback.restoreQueue(saved.tracks, saved.index, saved.positionMs)
@@ -1000,19 +1019,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _styleRender.value = StyleRenderUiState(error = "Стили доступны для локальных треков из библиотеки")
             return
         }
+        val stems = if (style.needsStems) {
+            stemSeparator.cached(StemKeys.forTrack(track.uri, track.sizeBytes, track.durationMs)) ?: run {
+                _styleRender.value = StyleRenderUiState(
+                    error = "${style.title}: сначала разделите трек на стемы (кнопка «Разделить на стемы» в этом окне)",
+                )
+                return
+            }
+        } else {
+            null
+        }
         _styleRender.value = StyleRenderUiState(running = true, trackUri = track.uri, styleId = style.id, progress = 0f)
         viewModelScope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
-                    StyleRenderer.render(
-                        context = getApplication(),
-                        sourceUri = Uri.parse(track.uri),
-                        style = style,
-                        intensity = intensity,
-                        outputDir = java.io.File(getApplication<Application>().filesDir, "renders"),
-                        grid = grid,
-                        onProgress = { p -> _styleRender.value = _styleRender.value.copy(progress = p) },
-                    )
+                    val outputDir = java.io.File(getApplication<Application>().filesDir, "renders")
+                    if (stems != null) {
+                        val rendered = StemStyleRenderer.render(stems, style, intensity, outputDir) { p ->
+                            _styleRender.value = _styleRender.value.copy(progress = p)
+                        }
+                        StyleRenderer.Rendered(rendered.file, rendered.durationMs)
+                    } else {
+                        StyleRenderer.render(
+                            context = getApplication(),
+                            sourceUri = Uri.parse(track.uri),
+                            style = style,
+                            intensity = intensity,
+                            outputDir = outputDir,
+                            grid = grid,
+                            onProgress = { p -> _styleRender.value = _styleRender.value.copy(progress = p) },
+                        )
+                    }
                 }
             }
             result.fold(
@@ -1039,6 +1076,150 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 },
             )
         }
+    }
+
+    // --- Стемы (HTDemucs) ---
+
+    fun hasStems(track: TrackEntity): Boolean =
+        stemSeparator.cached(StemKeys.forTrack(track.uri, track.sizeBytes, track.durationMs)) != null
+
+    fun refreshStemCacheState() {
+        val ready = runCatching {
+            tracks.value
+                .filter { stemSeparator.cached(StemKeys.forTrack(it.uri, it.sizeBytes, it.durationMs)) != null }
+                .map { it.uri }
+                .toSet()
+        }.getOrDefault(emptySet())
+        val entries = runCatching { stemSeparator.entries() }.getOrDefault(emptyList())
+        val cacheBytes = entries.sumOf { it.sizeBytes }
+        val current = _stemSeparation.value
+        _stemSeparation.value = if (current.busy) {
+            current.copy(readyUris = ready, cacheBytes = cacheBytes, cachedCount = entries.size)
+        } else {
+            StemSeparationUiState(
+                readyUris = ready,
+                cacheBytes = cacheBytes,
+                cachedCount = entries.size,
+                error = current.error,
+                trackUri = current.trackUri,
+            )
+        }
+    }
+
+    fun downloadStemModel() {
+        if (_stemModel.value.downloading) return
+        _stemModel.value = _stemModel.value.copy(downloading = true, progress = 0, error = null)
+        stemModelJob = viewModelScope.launch {
+            val result = runCatching {
+                stemModelStore.download(
+                    onProgress = { p -> _stemModel.value = _stemModel.value.copy(progress = p) },
+                    isCancelled = { !isActive },
+                )
+            }
+            result.fold(
+                onSuccess = { file ->
+                    _stemModel.value = StemModelUiState(installed = true, sizeBytes = file.length())
+                    _message.value = "Модель HTDemucs скачана"
+                },
+                onFailure = { error ->
+                    val cancelled = error is kotlinx.coroutines.CancellationException
+                    _stemModel.value = StemModelUiState(
+                        installed = stemModelStore.isInstalled(),
+                        sizeBytes = stemModelStore.sizeBytes(),
+                        error = if (cancelled) null else "Модель не скачана: ${error.message ?: "ошибка сети"}",
+                    )
+                    if (cancelled) _message.value = "Загрузка модели отменена"
+                },
+            )
+        }
+    }
+
+    fun cancelStemModelDownload() {
+        stemModelJob?.cancel()
+        stemModelJob = null
+    }
+
+    fun deleteStemModel() {
+        stemModelJob?.cancel()
+        stemModelJob = null
+        runCatching { stemModelStore.delete() }
+        _stemModel.value = StemModelUiState(installed = false, sizeBytes = stemModelStore.sizeBytes())
+        _message.value = "Модель HTDemucs удалена"
+    }
+
+    fun separateStems(track: TrackEntity) {
+        val current = _stemSeparation.value
+        if (current.busy) return
+        if (track.uri.startsWith("http://") || track.uri.startsWith("https://")) {
+            _stemSeparation.value = current.copy(error = "Стемы доступны для локальных треков из библиотеки", trackUri = track.uri)
+            return
+        }
+        val key = StemKeys.forTrack(track.uri, track.sizeBytes, track.durationMs)
+        if (stemSeparator.cached(key) != null) {
+            _stemSeparation.value = current.copy(
+                trackUri = track.uri,
+                busy = false,
+                progress = 1f,
+                error = null,
+                readyUris = current.readyUris + track.uri,
+            )
+            return
+        }
+        if (!_stemModel.value.installed) {
+            _stemSeparation.value = current.copy(
+                trackUri = track.uri,
+                error = "Сначала скачайте модель HTDemucs в Настройках → Стемы",
+            )
+            return
+        }
+        _stemSeparation.value = current.copy(trackUri = track.uri, busy = true, progress = 0f, error = null)
+        stemSeparationJob = viewModelScope.launch {
+            val result = runCatching {
+                stemSeparator.separate(
+                    uri = Uri.parse(track.uri),
+                    key = key,
+                    onProgress = { p ->
+                        _stemSeparation.value = _stemSeparation.value.copy(busy = true, trackUri = track.uri, progress = p)
+                    },
+                    isCancelled = { !isActive },
+                )
+            }
+            result.fold(
+                onSuccess = {
+                    refreshStemCacheState()
+                    _stemSeparation.value = _stemSeparation.value.copy(
+                        trackUri = track.uri,
+                        busy = false,
+                        progress = 1f,
+                        error = null,
+                        readyUris = _stemSeparation.value.readyUris + track.uri,
+                    )
+                    _message.value = "Трек разделён на стемы"
+                },
+                onFailure = { error ->
+                    val cancelled = error is kotlinx.coroutines.CancellationException
+                    refreshStemCacheState()
+                    _stemSeparation.value = _stemSeparation.value.copy(
+                        busy = false,
+                        progress = 0f,
+                        error = if (cancelled) null else "Не удалось разделить: ${error.message ?: "ошибка"}",
+                    )
+                    if (cancelled) _message.value = "Разделение отменено"
+                },
+            )
+        }
+    }
+
+    fun cancelStemSeparation() {
+        stemSeparationJob?.cancel()
+        stemSeparationJob = null
+    }
+
+    fun clearStemCache() {
+        val removed = runCatching { stemSeparator.clearCache() }.getOrDefault(0)
+        refreshStemCacheState()
+        _stemSeparation.value = _stemSeparation.value.copy(error = null)
+        _message.value = if (removed > 0) "Кэш стемов очищен" else "Кэш стемов уже пуст"
     }
 
     private fun styleGridFor(analysis: AnalysisEntity?): StyleGrid? {
@@ -1860,4 +2041,22 @@ data class AutoEqUiState(
     val entries: List<AutoEqEntry> = emptyList(),
     val downloadingName: String? = null,
     val error: String? = null,
+)
+
+data class StemModelUiState(
+    val installed: Boolean = false,
+    val sizeBytes: Long = 0L,
+    val downloading: Boolean = false,
+    val progress: Int = 0,
+    val error: String? = null,
+)
+
+data class StemSeparationUiState(
+    val trackUri: String? = null,
+    val busy: Boolean = false,
+    val progress: Float = 0f,
+    val error: String? = null,
+    val readyUris: Set<String> = emptySet(),
+    val cacheBytes: Long = 0L,
+    val cachedCount: Int = 0,
 )

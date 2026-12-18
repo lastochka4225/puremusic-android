@@ -17,6 +17,7 @@ enum class TrackStyle(
     val supported: Boolean = true,
     val hint: String? = null,
     val needsGrid: Boolean = false,
+    val needsStems: Boolean = false,
 ) {
     NIGHTCORE("nightcore", "Nightcore", "быстрее и выше", "nightcore"),
     SPED_UP("sped_up", "Sped up", "чуть быстрее", "sped up"),
@@ -29,8 +30,8 @@ enum class TrackStyle(
     BASS_BOOSTED("bass_boosted", "Bass boosted", "бас в пол", "bass boosted"),
     ANOTHER_ROOM("another_room", "Из другой комнаты", "вечеринка за стеной", "из другой комнаты"),
     CHOPPED_SCREWED("chopped_screwed", "Chopped & Screwed", "медленно, с повторами", "chopped & screwed", needsGrid = true),
-    MINUS("minus", "Минус", "без вокала", "минус", supported = false, hint = "нужны стемы"),
-    ACAPELLA("acapella", "Акапелла", "только вокал", "акапелла", supported = false, hint = "нужны стемы");
+    MINUS("minus", "Минус", "без вокала", "минус", hint = "нужны стемы", needsStems = true),
+    ACAPELLA("acapella", "Акапелла", "только вокал", "акапелла", hint = "нужны стемы", needsStems = true);
 
     companion object {
         const val DEFAULT_INTENSITY = 0.5f

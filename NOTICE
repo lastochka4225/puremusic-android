@@ -17,6 +17,11 @@ This product includes software developed by third parties:
 - Guava — Copyright Google LLC — Apache License 2.0
 - JUnit (test scope) — Eclipse Public License 1.0
 - org.json (test scope) — JSON License
+- ONNX Runtime (onnxruntime-android) — Copyright Microsoft Corporation —
+  MIT License
+- HTDemucs v4 ONNX model export (StemSplitio/htdemucs-onnx, downloaded by
+  the user at runtime, not bundled in the APK) — MIT License; original
+  HT-Demucs by Meta Research — MIT License
 
 Licensed under the Apache License, Version 2.0 (the "License"); you may not
 use this file except in compliance with the License. You may obtain a copy of
