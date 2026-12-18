@@ -1,5 +1,10 @@
 package dev.puremusic.android.ui
 
+import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import android.view.Gravity
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -64,6 +69,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,12 +84,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.Player
 import dev.puremusic.android.data.formatDuration
 import dev.puremusic.android.playback.PlayerUiState
@@ -146,8 +156,48 @@ fun NowPlayingDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
+        val dialogView = LocalView.current
+        val dialogWindow = remember(dialogView) { findDialogWindow(dialogView) }
+        // Окно плеера рисуется под системными панелями: статус-бар становится прозрачным
+        // и показывает тот же сцено-градиент, что и весь экран, с белыми значками.
+        DisposableEffect(dialogWindow) {
+            dialogWindow?.let { window ->
+                window.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
+                // Диалоговое окно по умолчанию обёрнуто по высоте, центрировано и обрезано
+                // системными панелями (рамка ниже статус-бара). Растягиваем его на весь экран
+                // и отключаем системные inset-поля, чтобы сцено-градиент заходил под статус-бар.
+                val attrs = window.attributes
+                attrs.width = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                attrs.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                attrs.gravity = Gravity.TOP or Gravity.START
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    attrs.fitInsetsTypes = 0
+                    attrs.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+                window.attributes = attrs
+                window.setLayout(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    @Suppress("DEPRECATION")
+                    window.statusBarColor = AndroidColor.TRANSPARENT
+                    @Suppress("DEPRECATION")
+                    window.navigationBarColor = AndroidColor.TRANSPARENT
+                }
+                val controller = WindowInsetsControllerCompat(window, dialogView)
+                controller.isAppearanceLightStatusBars = false
+                controller.isAppearanceLightNavigationBars = false
+            }
+            onDispose { }
+        }
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(listOf(sceneAnimated, Color(0xFF08080A))),
@@ -635,3 +685,17 @@ private fun formatSpeed(speed: Float): String =
     } else {
         String.format(java.util.Locale.US, "%.2f", speed).trimEnd('0').trimEnd('.')
     }
+
+private fun findDialogWindow(view: android.view.View): android.view.Window? {
+    var parent = view.parent
+    while (parent != null) {
+        if (parent is DialogWindowProvider) return parent.window
+        parent = (parent as? android.view.View)?.parent ?: break
+    }
+    var context = view.context
+    while (context is android.content.ContextWrapper) {
+        if (context is android.app.Dialog) return context.window
+        context = context.baseContext
+    }
+    return null
+}

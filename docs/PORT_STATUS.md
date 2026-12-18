@@ -2,7 +2,7 @@
 
 Legend: ✅ implemented and build-verified · 🟡 partial · ⬜ planned
 
-Snapshot: Android **0.1.24** (versionCode 25, `applicationId = "com.salt.music"`), 160 JVM unit tests. Updated 2026-12-18 after the 0.1.21–0.1.24 rounds (stems, wave glow, 120 Hz).
+Snapshot: Android **0.1.25** (versionCode 26, `applicationId = "com.salt.music"`), 160 JVM unit tests. Updated 2026-12-18 after the 0.1.21–0.1.25 rounds (stems, wave glow, 120 Hz, Now Playing status bar).
 
 ## 1. Library and files
 - ✅ SAF import of local audio + persistable URI permission
@@ -101,6 +101,7 @@ Snapshot: Android **0.1.24** (versionCode 25, `applicationId = "com.salt.music"`
 
 ## 7. Platform integrations
 - ✅ Android notification + MediaSession (custom `PureMusicNotificationProvider`, channel `puremusic_playback`)
+- ✅ Now Playing is edge-to-edge: the full-screen dialog window is stretched to the display and its frame insets disabled (`fitInsetsTypes = 0`, `layoutInDisplayCutoutMode = always`, transparent window background), so the scene gradient draws behind the status bar with white icons and no black band; content still respects `statusBarsPadding`/`navigationBarsPadding`
 - ✅ 120 Hz-ready rendering: display's highest refresh rate requested via `preferredRefreshRate` (Android 11+) / highest-frequency display mode (older); custom animations advanced by `withFrameNanos` with state read only in draw/layer phase (no per-frame recomposition), glass backdrop re-recorded ≤ 60 Hz while UI draws at full rate, home card animation paused when covered by full-screen dialogs. Measured on vivo X200 Pro (mode 1440×3168@120): 8.3 ms vsync, Home animation ~117–121 fps with 1–2 % janky frames, Now Playing live cover ~120 fps, scrolling 120 Hz with ~7 % janky frames (mostly touch-input latency).
 - ✅ vivo OriginOS Origin Island support: built as `com.salt.music` (whitelisted package) — status-bar capsule, expanded island and Origin Player card driven by the standard MediaSession; Settings.Secure `MusicWidgetMix_MusicSource` switched to the app on this device
 - ✅ Monochrome launcher icon layer (Android 13+)
