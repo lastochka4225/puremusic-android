@@ -1,0 +1,619 @@
+package dev.puremusic.android.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.launch
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.dp
+import dev.puremusic.android.AppViewModel
+import dev.puremusic.android.data.TrackEntity
+
+private data class MainTab(val label: String, val icon: ImageVector)
+
+private val MAIN_TABS = listOf(
+    MainTab("Главная", Icons.Outlined.Home),
+    MainTab("Поиск", Icons.Outlined.Search),
+    MainTab("Моё", Icons.Outlined.LibraryMusic),
+    MainTab("Настройки", Icons.Outlined.Settings),
+)
+
+@Composable
+fun AppRoot(vm: AppViewModel) {
+    val tracks by vm.tracks.collectAsState()
+    val dailyState by vm.dailyState.collectAsState()
+    val styleRender by vm.styleRender.collectAsState()
+    val mashupRender by vm.mashupRender.collectAsState()
+    val waveMood by vm.waveMood.collectAsState()
+    val mashupPreview by vm.mashupPreview.collectAsState()
+    val mashupProjects by vm.mashupProjects.collectAsState()
+    val playlists by vm.playlists.collectAsState()
+    val playlistTracks by vm.playlistTracks.collectAsState()
+    val selectedPlaylistId by vm.selectedPlaylistId.collectAsState()
+    val player by vm.player.collectAsState()
+    val eqState by vm.eqState.collectAsState()
+    val autoEqState by vm.autoEqState.collectAsState()
+    val connectedDeviceName by vm.connectedDeviceName.collectAsState()
+    val lyricsState by vm.lyricsState.collectAsState()
+    val providerSettings by vm.providerSettings.collectAsState()
+    val analyses by vm.analyses.collectAsState()
+    val listeningStats by vm.listeningStats.collectAsState()
+    val playbackProgress by vm.playbackProgress.collectAsState()
+    val normalizationMode by vm.normalizationMode.collectAsState()
+    val analyzingUri by vm.analyzingUri.collectAsState()
+    val autoAnalysisEnabled by vm.autoAnalysisEnabled.collectAsState()
+    val reanalysisStatus by vm.reanalysisStatus.collectAsState()
+    val autoCoversEnabled by vm.autoCoversEnabled.collectAsState()
+    val coverStatus by vm.coverStatus.collectAsState()
+    val missingCoverCount = remember(tracks) { tracks.count { it.artworkPath.isNullOrBlank() } }
+    val podcastThresholdMinutes by vm.podcastThresholdMinutes.collectAsState()
+    val streamCacheSize by vm.streamCacheSize.collectAsState()
+    val crossfadeSeconds by vm.crossfadeSeconds.collectAsState()
+    val sleepTimerMinutes by vm.sleepTimerMinutes.collectAsState()
+    val sleepRemainingMs by vm.sleepRemainingMs.collectAsState()
+    val message by vm.message.collectAsState()
+    val analyzingTitle = tracks.firstOrNull { it.uri == analyzingUri }?.title
+    val pendingAnalysisCount = remember(tracks, analyses) {
+        tracks.count { track ->
+            (track.uri.startsWith("content://") || track.uri.startsWith("file://")) && analyses[track.uri] == null
+        }
+    }
+
+    LaunchedEffect(player.queue, player.currentIndex, player.artworkPath) {
+        val index = player.currentIndex
+        val paths = buildList {
+            add(player.artworkPath)
+            if (index in player.queue.indices) {
+                add(player.queue.getOrNull(index + 1)?.artworkPath)
+                add(player.queue.getOrNull(index + 2)?.artworkPath)
+                add(player.queue.getOrNull(index - 1)?.artworkPath)
+            }
+        }
+        paths.filterNotNull().filter { it.isNotBlank() }.distinct().forEach { preloadArtwork(it) }
+    }
+
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var showNowPlaying by rememberSaveable { mutableStateOf(false) }
+    var showDaily by rememberSaveable { mutableStateOf(false) }
+    var styleTrack by remember { mutableStateOf<TrackEntity?>(null) }
+    var mashupTrackA by remember { mutableStateOf<TrackEntity?>(null) }
+    var showEqualizer by rememberSaveable { mutableStateOf(false) }
+    var showWaveMood by rememberSaveable { mutableStateOf(false) }
+    var showTasteCalibration by rememberSaveable { mutableStateOf(false) }
+    var tasteCalibrationBase by remember { mutableStateOf<List<Float>>(emptyList()) }
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
+    var trackForPlaylist by remember { mutableStateOf<TrackEntity?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val contentLayer = rememberGraphicsLayer()
+    var sourcePosition by remember { mutableStateOf(Offset.Zero) }
+    val appContext = LocalContext.current
+    val permissionScope = rememberCoroutineScope()
+    fun notificationPermissionGranted(): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    fun openNotificationSettings() {
+        runCatching {
+            appContext.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, appContext.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+    var notificationsGranted by remember { mutableStateOf(notificationPermissionGranted()) }
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsGranted = notificationPermissionGranted()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        notificationsGranted = granted
+        if (!granted) {
+            permissionScope.launch {
+                val result = snackbarHostState.showSnackbar(
+                    "Уведомления выключены: значок PureMusic не появится в статус-баре",
+                    actionLabel = "Настройки",
+                    withDismissAction = true,
+                    duration = androidx.compose.material3.SnackbarDuration.Long,
+                )
+                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                    openNotificationSettings()
+                }
+            }
+        }
+    }
+    LaunchedEffect(player.hasMedia) {
+        if (player.hasMedia && !notificationsGranted) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        vm.importUris(uris)
+    }
+    val launchImport = { importer.launch(arrayOf("audio/*")) }
+    val backupExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let(vm::exportBackup)
+    }
+    val backupImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(vm::importBackup)
+    }
+    val autoEqImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(vm::importAutoEq)
+    }
+
+    LaunchedEffect(message) {
+        message?.let {
+            snackbarHostState.showSnackbar(it)
+            vm.clearMessage()
+        }
+    }
+
+    // «На каждый день»: собрать или прочитать сегодняшнюю подборку, когда библиотека готова.
+    LaunchedEffect(tracks) {
+        if (tracks.isNotEmpty()) vm.ensureDailyWave()
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                Column(
+                    Modifier.fillMaxWidth()
+                        // Soft scrim behind the floating pills: content fades out instead of
+                        // showing sharp, bright fragments between and below the panels.
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.30f to Color.Black.copy(alpha = 0.36f),
+                                1f to Color.Black.copy(alpha = 0.90f),
+                            ),
+                        )
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 20.dp, bottom = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    AnimatedVisibility(
+                        visible = player.hasMedia,
+                        enter = slideInVertically(tween(220)) { it } + fadeIn(tween(220)),
+                        exit = slideOutVertically(tween(160)) { it } + fadeOut(tween(160)),
+                    ) {
+                        val miniShape = RoundedCornerShape(24.dp)
+                        GlassSurface(
+                            contentLayer = contentLayer,
+                            sourcePosition = sourcePosition,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = miniShape,
+                            scrimColor = Color(0xFF0C0C0E).copy(alpha = 0.72f),
+                        ) {
+                            MiniPlayer(
+                                player = player,
+                                onOpen = { showNowPlaying = true },
+                                onTogglePlay = vm::togglePlayPause,
+                                onNext = vm::skipNext,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    val navShape = RoundedCornerShape(36.dp)
+                    GlassSurface(
+                        contentLayer = contentLayer,
+                        sourcePosition = sourcePosition,
+                        modifier = Modifier.fillMaxWidth().height(64.dp),
+                        shape = navShape,
+                        scrimColor = Color(0xFF0C0C0E).copy(alpha = 0.76f),
+                    ) {
+                        NavigationBar(
+                            modifier = Modifier.fillMaxSize(),
+                            containerColor = Color.Transparent,
+                            tonalElevation = 0.dp,
+                            windowInsets = WindowInsets(0, 0, 0, 0),
+                        ) {
+                            MAIN_TABS.forEachIndexed { index, item ->
+                                NavigationBarItem(
+                                    selected = tab == index,
+                                    onClick = { tab = index },
+                                    icon = { Icon(item.icon, contentDescription = item.label, modifier = Modifier.size(26.dp)) },
+                                    alwaysShowLabel = false,
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = Color.Transparent,
+                                        unselectedIconColor = Color(0xFFB8B8BE),
+                                        unselectedTextColor = Color(0xFFB8B8BE),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            val screenPadding = PaddingValues(top = padding.calculateTopPadding())
+            Box(
+                Modifier.fillMaxSize()
+                    .onGloballyPositioned { sourcePosition = it.positionInWindow() }
+                    .drawWithContent {
+                        contentLayer.record { this@drawWithContent.drawContent() }
+                        drawLayer(contentLayer)
+                    },
+            ) {
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 14 }) togetherWith fadeOut(tween(140))
+                },
+                label = "mainTabs",
+            ) { targetTab ->
+                when (targetTab) {
+            0 -> HomeScreen(
+                padding = screenPadding,
+                tracks = tracks,
+                analyses = analyses,
+                progress = playbackProgress,
+                playlistsCount = playlists.size,
+                player = player,
+                onPlayAll = { vm.playAll() },
+                onPlayWave = vm::playMyWave,
+                onPlayDaily = { vm.playDaily() },
+                onOpenDaily = { showDaily = true },
+                dailyEntries = dailyState.entries,
+                onPlayTrack = { track, list -> vm.playTrack(track, list) },
+                onImport = launchImport,
+                onToggleLike = vm::toggleLike,
+                onAddToPlaylist = { trackForPlaylist = it },
+                onPlayNext = vm::playNext,
+                onAddToQueue = vm::addToQueue,
+                onOpenLibrary = { tab = 2 },
+                waveMood = waveMood,
+                onOpenWaveSettings = { showWaveMood = true },
+            )
+            1 -> SearchScreen(
+                padding = screenPadding,
+                tracks = tracks,
+                player = player,
+                vm = vm,
+                onPlayTrack = { track, list -> vm.playTrack(track, list) },
+                onToggleLike = vm::toggleLike,
+                onAddToPlaylist = { trackForPlaylist = it },
+                onPlayNext = vm::playNext,
+                onAddToQueue = vm::addToQueue,
+            )
+            2 -> LibraryScreen(
+                padding = screenPadding,
+                vm = vm,
+                tracks = tracks,
+                playlists = playlists,
+                playlistTracks = playlistTracks,
+                selectedPlaylistId = selectedPlaylistId,
+                player = player,
+                onImport = launchImport,
+                onOpenSearch = { tab = 1 },
+                onPlayWave = vm::playMyWave,
+            )
+            else -> SettingsScreen(
+                padding = screenPadding,
+                tracks = tracks,
+                playlists = playlists,
+                player = player,
+                onToggleShuffle = vm::toggleShuffle,
+                onCycleRepeat = vm::cycleRepeatMode,
+                onExportBackup = { backupExporter.launch("puremusic-backup.json") },
+                onImportBackup = { backupImporter.launch(arrayOf("application/json", "text/plain")) },
+                onOpenEqualizer = { showEqualizer = true },
+                settings = providerSettings,
+                onSaveProviderSettings = vm::saveProviderSettings,
+                stats = listeningStats,
+                normalizationMode = normalizationMode,
+                onCycleNormalization = vm::cycleNormalizationMode,
+                autoAnalysisEnabled = autoAnalysisEnabled,
+                analyzingTitle = analyzingTitle,
+                pendingAnalysisCount = pendingAnalysisCount,
+                onToggleAutoAnalysis = vm::setAutoAnalysis,
+                reanalysisStatus = reanalysisStatus,
+                onReanalyzeAll = vm::reanalyzeAllTracks,
+                autoCoversEnabled = autoCoversEnabled,
+                coverStatus = coverStatus,
+                missingCoverCount = missingCoverCount,
+                onToggleAutoCovers = vm::setAutoCovers,
+                onFetchMissingCovers = vm::fetchMissingCovers,
+                notificationsEnabled = notificationsGranted,
+                onOpenNotificationSettings = { openNotificationSettings() },
+                podcastThresholdMinutes = podcastThresholdMinutes,
+                onCyclePodcastThreshold = vm::cyclePodcastThreshold,
+                onApplyPodcastRule = vm::applyPodcastRuleToLibrary,
+                streamCacheSizeBytes = streamCacheSize,
+                onClearStreamCache = vm::clearStreamCache,
+                crossfadeSeconds = crossfadeSeconds,
+                onCycleCrossfade = vm::cycleCrossfade,
+                sleepTimerMinutes = sleepTimerMinutes,
+                sleepRemainingMs = sleepRemainingMs,
+                onCycleSleepTimer = vm::cycleSleepTimer,
+                onShareLibraryCard = vm::shareLibraryCard,
+                )
+            }
+            }
+            }
+        }
+    }
+
+    val currentTrack = tracks.firstOrNull { it.uri == player.mediaId }
+    if (showNowPlaying && player.hasMedia) {
+        NowPlayingDialog(
+            player = player,
+            onDismiss = { showNowPlaying = false },
+            onTogglePlay = vm::togglePlayPause,
+            onPrevious = vm::skipPrevious,
+            onNext = vm::skipNext,
+            onSeek = vm::seekTo,
+            onSeekBy = vm::seekBy,
+            onCycleSpeed = vm::cycleSpeed,
+            onToggleShuffle = vm::toggleShuffle,
+            onCycleRepeat = vm::cycleRepeatMode,
+            onPlayAt = vm::playQueueAt,
+            onRemoveFromQueue = vm::removeQueueItem,
+            onSaveQueueAsPlaylist = vm::saveQueueAsPlaylist,
+            onOpenEqualizer = { showEqualizer = true },
+            onOpenLyrics = {
+                vm.fetchLyrics()
+                showLyrics = true
+            },
+            onPlayRadio = vm::playMyWave,
+            onOpenStyles = {
+                if (currentTrack != null) {
+                    vm.clearStyleRender()
+                    styleTrack = currentTrack
+                } else {
+                    vm.notify("Стили доступны для треков из библиотеки")
+                }
+            },
+            onOpenMashup = {
+                if (currentTrack != null) {
+                    vm.clearMashupRender()
+                    mashupTrackA = currentTrack
+                } else {
+                    vm.notify("Миксап доступен для треков из библиотеки")
+                }
+            },
+            isLiked = currentTrack?.liked == true,
+            onToggleLike = { currentTrack?.let { vm.toggleLike(it.uri) } },
+            qualityLabel = currentTrack?.let { track ->
+                track.mime?.substringAfter('/')?.uppercase() ?: "Локальный файл"
+            } ?: "Поток",
+        )
+    }
+
+    styleTrack?.let { track ->
+        key(track.uri) {
+            TrackStyleDialog(
+                track = track,
+                state = styleRender,
+                gridAvailable = analyses[track.uri]?.beatTimesMs?.isNotBlank() == true,
+                onStart = { style, intensity -> vm.renderTrackStyle(track, style, intensity) },
+                onDismiss = {
+                    styleTrack = null
+                    vm.clearStyleRender()
+                },
+            )
+        }
+    }
+
+    mashupTrackA?.let { trackA ->
+        key(trackA.uri) {
+            MashupDialog(
+                source = trackA,
+                candidates = tracks,
+                analyses = analyses,
+                state = mashupRender,
+                preview = mashupPreview,
+                projects = mashupProjects,
+                onPreview = { trackB, plan -> vm.previewMashup(trackA, trackB, plan) },
+                onStopPreview = vm::stopMashupPreview,
+                onSaveProject = { name, plan -> vm.saveMashupProject(name, plan) },
+                onDeleteProject = vm::deleteMashupProject,
+                onStart = { trackB, plan -> vm.renderMashup(trackA, trackB, plan) },
+                onDismiss = {
+                    vm.clearMashupRender()
+                    mashupTrackA = null
+                },
+            )
+        }
+    }
+
+    if (showEqualizer) {
+        EqualizerDialog(
+            eq = eqState,
+            onToggle = vm::setEqEnabled,
+            onPreampChange = vm::setEqPreamp,
+            onPreset = vm::setEqPreset,
+            onBandChange = vm::setEqBand,
+            onSelectProfile = vm::setEqProfile,
+            onToggleAutoSwitch = vm::setEqAutoSwitch,
+            onToggleLimiter = vm::setEqLimiter,
+            onToggleCrossfeed = vm::setEqCrossfeed,
+            onToggleMaximizer = vm::setEqMaximizer,
+            onToggleLoudnessComp = vm::setEqLoudnessComp,
+            onResetProfile = vm::resetEqProfile,
+            onAutoPreamp = vm::autoEqPreamp,
+            onCopyToCustom = vm::copyEqToCustom,
+            onOpenTasteCalibration = {
+                tasteCalibrationBase = eqState.taste
+                showTasteCalibration = true
+            },
+            onTasteChange = vm::setEqTaste,
+            onImportAutoEq = { autoEqImporter.launch(arrayOf("text/plain", "*/*")) },
+            connectedDeviceName = connectedDeviceName,
+            autoEqState = autoEqState,
+            onAutoEqQuery = vm::searchAutoEq,
+            onApplyAutoEq = vm::applyOnlineAutoEq,
+            onDismiss = { showEqualizer = false },
+        )
+    }
+
+    val audiblePositionMs = remember(player.mediaId, player.positionMs, player.positionSampledAtMs, player.isPlaying, player.playbackSpeed) { mutableLongStateOf(player.positionMs) }
+    LaunchedEffect(player.mediaId, player.positionMs, player.positionSampledAtMs, player.isPlaying, player.playbackSpeed) {
+        while (true) {
+            audiblePositionMs.longValue = player.positionMs + if (player.isPlaying) ((android.os.SystemClock.elapsedRealtime() - player.positionSampledAtMs) * player.playbackSpeed).toLong() else 0L
+            kotlinx.coroutines.delay(33)
+        }
+    }
+    val lyrics = lyricsState
+    if (showWaveMood) {
+        WaveMoodDialog(
+            initialMood = waveMood,
+            analyzedCount = tracks.count { analyses[it.uri] != null },
+            totalCount = tracks.size,
+            onApply = { mood ->
+                vm.setWaveMood(mood)
+                showWaveMood = false
+                vm.playMyWave()
+            },
+            onDismiss = { showWaveMood = false },
+        )
+    }
+    if (showTasteCalibration) {
+        TasteCalibrationDialog(
+            initialTaste = tasteCalibrationBase,
+            onPreview = vm::previewEqTaste,
+            onApply = { taste ->
+                vm.applyEqTaste(taste)
+                showTasteCalibration = false
+            },
+            onCancel = { original ->
+                vm.previewEqTaste(original)
+                showTasteCalibration = false
+            },
+        )
+    }
+    androidx.compose.runtime.LaunchedEffect(showLyrics, player.mediaId) {
+        if (showLyrics && player.mediaId != null && lyricsState?.mediaId != player.mediaId) vm.fetchLyrics()
+    }
+    if (showLyrics && lyrics != null) {
+        LyricsDialog(
+            state = lyrics,
+            positionMs = if (lyrics.mediaId == player.mediaId) audiblePositionMs.longValue else 0,
+            onSeek = { if (lyrics.mediaId == player.mediaId) vm.seekTo(it) },
+            onRetry = vm::retryLyrics,
+            onDismiss = {
+                vm.closeLyrics()
+                showLyrics = false
+            },
+        )
+    }
+
+    if (showDaily) {
+        DailyWaveDialog(
+            entries = dailyState.entries,
+            tracks = tracks,
+            loading = dailyState.loading,
+            error = dailyState.error,
+            onPlayAll = {
+                vm.playDaily()
+                showDaily = false
+            },
+            onShuffle = {
+                vm.playDaily(shuffled = true)
+                showDaily = false
+            },
+            onPlayAt = { index ->
+                vm.playDaily(startAt = index)
+                showDaily = false
+            },
+            onRefresh = vm::refreshDailyWave,
+            onDismiss = { showDaily = false },
+        )
+    }
+
+    trackForPlaylist?.let { track ->
+        AddToPlaylistDialog(
+            track = track,
+            playlists = playlists,
+            onAdd = { playlistId -> vm.addToPlaylist(playlistId, track) },
+            onCreateAndAdd = { name -> vm.createPlaylistWithTrack(name, track) },
+            onDismiss = { trackForPlaylist = null },
+        )
+    }
+}

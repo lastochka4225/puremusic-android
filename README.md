@@ -1,0 +1,134 @@
+# PureMusic Android
+
+An open-source Android port of the PureMusic / Plastinka («Н.Музыка») music player, written from scratch in Kotlin with Jetpack Compose, Room and Media3.
+
+## Current status
+
+The current APK is a **local-first player**. It is a functional build, not yet full parity with the iOS project.
+
+Implemented:
+
+- Material 3 dark UI with tabs **Главная · Поиск · Моё · Настройки** and a persistent mini-player
+- iOS-inspired dark UI matching the original screenshots: pure black background, large bold headings, grouped #1C1C1E cards, coloured gradient playlist covers with concentric rings for missing artwork, floating icon-only bottom navigation pill, glass mini-player pill with progress line, scene-tinted Now Playing with large artwork, white play button, bottom tiles (Текст / Очередь / Эквалайзер / Радио), album/artist/library hero cards and green iOS-style switches in Settings
+- Real backdrop blur (liquid glass) implemented directly with Compose `GraphicsLayer` + Android `RenderEffect`: tab content is recorded into a graphics layer (`Modifier.drawWithContent`), and the floating bottom navigation pill + mini-player re-draw that layer shifted into place under `RenderEffect.createBlurEffect(34 dp)` with a 42% graphite scrim, white specular top gradient and hairline border; Android 12+ gets live blurred scrolling content, older versions use a semi-opaque fallback
+- Settings reorganized into compact collapsible groups with grey section headers, dark rounded cards, grey value rows with chevrons and green switches: Плеер, Библиотека, Анализ аудио, Подкасты, Статистика, Онлайн-источники, Кэш потока, О приложении
+- Adaptive launcher icon (yellow vinyl record + music note on dark background) for regular and round icons
+- Import of local audio (MP3, M4A/AAC, FLAC, WAV, Opus, …) through Android's Storage Access Framework, including opening audio files from other apps
+- Room library (schema v3 with migrations): tracks, favorites, play counts, playlists and playlist entries
+- Metadata extraction with `MediaMetadataRetriever`: title/artist/album/duration/size and embedded cover art (cached locally, downsampled for lists and Now Playing)
+- Automatic cover loading for missing artwork: background fetch via Deezer search (iTunes Search fallback), conservative title/artist matching, image validation, saved to files/covers; Settings → Обложки toggle and batch «Загрузить недостающие обложки»
+- Filename fallback: `Artist - Title` parsing and cleanup of noise suffixes such as `(Official Video)` / `[HD]`
+- Fuzzy local search: RU↔EN transliteration, QWERTY↔ЙЦУКЕН layout switching, Damerau-Levenshtein typo tolerance, relevance ranking
+- Sorting by date, title, artist and duration; favorites filter; metadata editing; removal from library (the audio file is not deleted)
+- Album and artist grouping in the library (case-insensitive grouping, fallback for unknown metadata) with detail screens and play-all
+- Playlists: create, add/remove tracks, play a playlist
+- Queue management: play album/filtered list from a position, play next, add to queue, remove queue items from Now Playing, save the local part of the queue as a playlist, shuffle, repeat all/one
+- Full Now Playing screen with seek bar, queue, artwork placeholders
+- Subtle live cover pulse animation while music is playing
+- Local recommendations: deterministic «На каждый день» playlist and artist-aware «Моя волна»
+- Real-time 10-band DSP equalizer implemented as a Media3 `AudioProcessor` (peaking biquads, Q≈1.4, preamp, soft clamp), with presets (Плоский, Басы, Тёплый, Вокал, Рок, Электроника) and persisted settings; wired into ExoPlayer via a custom renderers factory
+- Equalizer dialog redesigned as a compact tabbed sheet: fixed header + live curve graph, tabs «Полосы» (preamp, presets, 10 inline sliders, auto-preamp/reset), «Звук» (profiles, auto-switch, limiter/crossfeed/maximizer/tone compensation toggles, copy to custom), «AutoEQ» (file import, online catalog, device model) and «Вкус» (5 axes + A/B calibration), with a bounded scroll area
+- 5-axis taste curve (Басы / Теплота / Присутствие / Высокие / Воздух, ±6 дБ) mapped onto the 10 bands, shown in the graph as effective gains, persisted per profile and reset by profile reset/AutoEQ import
+- Blind A/B taste calibration dialog: up to 10 comparisons (±3 dB probes per axis, randomized A/B order), preview switches the DSP live, result is applied to the active profile on completion and restored on cancel
+- Peak limiter after EQ/preamp (threshold −1 dBFS, instant attack, ~120 ms release envelope) with a per-profile toggle in the equalizer dialog; no inter-sample lookahead
+- Headphone crossfeed (25% L/R blend, per-profile toggle, persisted) in the DSP chain
+- 3-band «Louder» maximizer: one-pole split into bass (<150 Hz, +4 dB), mid (+0.8 dB) and treble (>4 kHz, +3 dB) before the limiter, per-profile toggle and persistence
+- Per-output EQ profiles (Наушники, Колонка, Машина, Пользовательский) with independent settings and automatic profile switching when headphones/Bluetooth/USB audio are connected or removed
+- AutoEQ import: choose an AutoEQ `ParametricEQ.txt` file from device storage; PK/LSC/HSC filters (and Preamp) are parsed, their combined magnitude response is sampled at the 10 fixed band frequencies and applied to the active EQ profile as an approximation (no AutoEQ/RTINGS dataset is bundled)
+- Online AutoEQ catalog search inside the equalizer dialog: searches the 6000+ recommended models from the MIT-licensed jaakkopasanen/AutoEq GitHub repository, caches the list locally, downloads the selected `ParametricEQ.txt` and applies it to the active profile
+- Automatic headphone/device detection for AutoEQ: connected wired/USB/Bluetooth output product name (from AudioDeviceInfo) is used as the catalog query automatically; generic names like “Wired Headset” are ignored and the field stays editable
+- Internet Archive online search and direct streaming playback (public metadata API; object license links are shown) — the source client stays in `source/InternetArchiveSource.kt`, but its tab in Search was replaced by the dedicated «Яндекс Музыка» tab
+- Dedicated «Яндекс Музыка» search tab (replaces Internet Archive in the chip row): with an OAuth token set in Settings it first loads «Мне нравится» (`account/status` → `users/{uid}/likes/tracks` → `tracks?track-ids=…` in batches of 100, freshest likes first) and shows the liked tracks; typing 2+ characters switches the same tab to search results (`/search?type=track`). Playback resolves the stream through `tracks/{id}/download-info` and the download button saves the track into the library
+- Jamendo API v3 search/streaming with your own `client_id`
+- SoundCloud search/streaming with your own registered `client_id` (progressive MP3 preferred, HLS fallback; no web-key scraping)
+- Yandex Music search/streaming with your own OAuth token (unofficial API; full tracks require Plus, otherwise preview-only error)
+- LRCLIB lyrics dialog with retry (plain lyrics preferred, synced lyrics timestamps stripped)
+- Downloads of online audio streams into app-private storage (`files/downloads`) with progress, sanitized names and automatic addition to the local Room library; Internet Archive item downloads save every resolved audio file; unencrypted HLS playlists (master variant selection, EXT-X-MAP init segment + media segments) are downloaded and concatenated to `.m4a`/`.ts`/`.mp3`, encrypted HLS is rejected with a clear error
+- On-device audio analysis for local tracks (library menu → «Анализ трека»): BPM, key and Camelot code, RMS and peak decibel levels over the first 60 seconds; results are stored in Room schema v4
+- Automatic background analysis: after import/app start the app analyses unanalysed local files one by one (remote URLs skipped; failures remembered for the session to avoid retry loops), with a toggle and queue status in Settings → «Анализ аудио»
+- «Переанализировать все треки» button in Settings → «Анализ аудио»: re-runs analysis for every local track one by one with remaining/total progress and a final success/error summary; manual and automatic runs share a mutex and never overlap
+- Analysis also estimates a beat grid (period and phase from onset flux, stored as beat period/offset) and energy sections (RMS dB per 15-second section), shown in the track analysis dialog and stored in Room v8
+- Analysis drives the UI: BPM/key badges in track rows, «Темп» library sorting, and «Моя волна» prefers tracks with compatible BPM (±6%) and Camelot key
+- Listening journal (Room v5 `play_events`, 90-day retention) recording every track start; Settings shows plays over 7 days, daily activity, top artists and top tracks
+- Share local/downloaded tracks through the Android share sheet (FileProvider for downloaded files) and export the original audio file to a user-chosen SAF location
+- Share card generator: renders a 1080×1080 JPEG with artwork/placeholder, title, artist, album, BPM/key/podcast badges and PureMusic footer, served through FileProvider from the library track menu («Поделиться карточкой»)
+- Collection share card: 1080×1080 library summary with track/liked/playlist counts, total duration and top artists; button in Settings
+- Sleep timer: Off / 15 / 30 / 45 / 60 / 90 min in Settings, shows remaining time and pauses playback when it expires
+- «На каждый день» (плейлист дня): план на 25 треков и до 100 минут из корзин «знакомые» (лайки и недавние прослушивания за 14 дней), «забытые» (не трогали 60+ дней) и «библиотека»; вчерашняя подборка не повторяется, «Обновить» уводит заменённые треки в конец, а порядок строит дуга энергии (тихо → пик на 60 % → тихо) с гармоническим порядком соседей по анализам (BPM, Camelot, энерго-секции). План хранится на день (текущий + предыдущий в prefs) и открывается с карточки «На каждый день» на Главной; «Слушать», «Перемешать» и запуск с любой строки
+- «Сделать версию…» в плеере (стили трека): Nightcore, Sped up, Slowed + reverb, Daycore, Super slowed, Lo-fi, Vaporwave, 8D, Bass boosted, «Из другой комнаты» с ползунком силы. Офлайн-рендер: MediaExtractor/MediaCodec → вариспид (пересэмплирование) → цепочка DSP (биквады, 8D-панорама с ITD и тенью головы, реверб по комнатам, wow/flutter, хорус, бит-краш, сатурация, треск, хвост реверба с затуханием, мягкий лимитер) → WAV PCM16 в `files/renders`; готовый трек добавляется в библиотеку как «Название (стиль)». Стили на стемах («Минус», «Акапелла») и Chopped & Screwed пока помечены «не поддерживается»
+- «Миксап» (первый срез редактора миксапов): в плеере плитка «Миксап» — выбрать второй трек, слои идут параллельно. Темп проекта — по первому треку (сетка из анализа, округление до 0.5 BPM), авто-подгонка varispeed ±16 % с учётом октавы, старт слоёв с первой доли (beatOffsetMs), гейны 0.90/0.85, фейды 20 мс / 2 с, мягкий лимитер; рендер WAV 48 кГц в `files/renders` и трек «A × B (миксап)» в библиотеке
+- Search history persisted locally (last 12 unique queries, shown as chips in Search when the field is empty, with clear action)
+- Playback resume: progress is saved every ~3 seconds into Room v6 `playback_progress`; tapping a track resumes from the saved position (start/near-end ignored), and Home shows a «Продолжить» section with progress bars
+- Queue persistence: current queue, index and position are saved as JSON and restored paused after the app process is recreated (not applied if the playback service already has an active queue)
+- Shared streaming cache: HTTP/HLS playback goes through Media3 `CacheDataSource` with a process-wide 512 MB LRU `SimpleCache` in `files/stream_cache`; Settings shows cache size and allows clearing it
+- Podcasts: manual track flag (Room v7 migration, included in JSON backup), «Подкасты» library filter with progress bars, and podcast controls in Now Playing — −15 s, +30 s and speed cycling 1× / 1.25× / 1.5× / 1.75× / 2× (reset to 1× for non-podcast playback)
+- Podcast auto-classification threshold in Settings (Выкл / 15 / 20 / 30 / 45 / 60 мин, default 20): new imports and downloads longer than the threshold are marked as podcasts automatically, with a «Применить правило к библиотеке» action for existing local tracks
+- Loudness normalization: Off / −14 dB / −11 dB modes in Settings; uses integrated LUFS (BS.1770) when available, falls back to analysed RMS; attenuation-only and recalculated per track via player volume
+- Track transitions with real overlap: PlaybackService runs a second ExoPlayer for the next track, fades the outgoing player down and the incoming one up (Off / 2 / 4 / 6 / 8 s, default 4 s), swaps to the primary player at ~90% of the fade, and aligns duration to whole beats of the analysed beat grid (1.5–15 s clamp). The secondary deck uses a cloned EQ/DSP processor; normalization gain is shared via VolumeCoordinator
+- Analysis includes integrated LUFS (K-weighting, 400 ms blocks, −70/−10 LU gating) and an approximate 4× linear-oversampled true peak, stored in Room v9 and shown in the analysis dialog
+- JSON backup export/import for library metadata, favorites, play counts and playlists (SAF file picker)
+- Background playback through Media3 `MediaSessionService` with media notification and lockscreen controls
+  - The media notification uses `PureMusicNotificationProvider` (Media3 `DefaultMediaNotificationProvider`) with the monochrome `ic_stat_puremusic` small icon, a dedicated `puremusic_playback` channel and PUBLIC lock-screen visibility. That is the standard Android setup: on AOSP/Pixel the status bar draws the supplied small icon (tinted), and the system media control panel (Quick Settings, lock screen, notification shade) renders artwork, title, controls and seek bar from the `MediaSession`.
+  - The launcher adaptive icon also ships a `<monochrome>` layer (`mipmap-anydpi-v33`), so Android 13+ themed ("simple") icons get the vinyl mark.
+  - OEM overlays can ignore the small icon: vivo OriginOS paints its own "beautified" app icon in the notification bar and routes media onto its Origin Player / Atomic Island card, which only accepts packages from vivo's built-in list (`com.vivo.musicwidgetmix`; see `Settings.Secure music_app_white_list` for the non-island Origin Player list). For `dev.puremusic.android` the notification bar falls back to the generic Android icon and the island card does not appear; this cannot be changed from the app without a vivo whitelist entry.
+  - Verified on vivo X200 Pro (OriginOS 17, `com.vivo.musicwidgetmix` 17.0.12.2): the island gate is the package name only. Because of that, **this build targets `applicationId = "com.salt.music"`** (Salt Player, present in vivo's built-in list) as the only package: OriginOS picks the app up as `MusicWidgetMix_MusicSource`, shows the status-bar Origin Island capsule and the expanded island / control-centre Origin Player card driven by the standard MediaSession (title, artist, progress, controls). The `dev.puremusic.android` package is no longer built or installed.
+  - Music import: files picked with the system document picker keep a persistable URI permission, while files shared into the app (`ACTION_VIEW` / send intents) only receive a temporary grant — `LibraryRepository` copies such files into `files/imports/` so they stay playable after the process restarts (and removes the copy together with the track).
+
+Still to implement for full parity:
+
+- Bandcamp and YouTube/YouTube Music sources — Bandcamp has no public search API (original repo only references direct links and anti-bot challenges); YouTube has no official audio-only streaming API, so unofficial InnerTube extraction was not ported
+- Streaming cache, encrypted HLS handling, WebM/HLS repacking and storage-quality controls
+- Bundled AutoEQ/RTINGS searchable catalog offline (online AutoEq GitHub search is implemented), taste calibration, true-peak limiter
+- Beat grid/energy sections, beat-aware transitions, podcasts, radio and listening journal
+- Mashups and styled versions, HTDemucs stem separation (model conversion from CoreML is a separate ML task)
+- Audio recognition service
+- Sharing/exporting tracks and share cards
+
+See [docs/PORT_STATUS.md](docs/PORT_STATUS.md) for the detailed checklist.
+
+## Architecture
+
+```
+app/src/main/java/dev/puremusic/android/
+  MainActivity.kt          Compose entry point, notification permission, shared audio file intake
+  AppViewModel.kt          Single composition root for library, playback and equalizer state
+  data/                    Room database + migrations, repository, metadata helpers, JSON backup
+  domain/                  Pure Kotlin search/sorting and local recommendations (JVM-tested)
+  source/                  Internet Archive search/streaming and LRCLIB lyrics clients
+  playback/                Media3 MediaSessionService, MediaController connection, system equalizer
+  ui/                      Compose theme, screens, dialogs and artwork loader
+```
+
+Pure logic (search, metadata parsing, formatting, backup encoding, recommendations) is unit-tested under `app/src/test`.
+
+## Build
+
+Requirements: JDK 17+ (JDK 21 works), Android SDK Platform 35, Gradle 8/9 with Android Gradle Plugin 8.7+.
+
+```bash
+gradle :app:testDebugUnitTest :app:assembleDebug
+```
+
+Run from the repository root (it is the Android project directory).
+
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+On the AndroidHarness phone the build uses the on-device toolchain flags:
+
+```bash
+export ANDROID_HOME="$HOME/android-sdk"
+gradle :app:testDebugUnitTest :app:assembleDebug \
+  -Pandroid.aapt2FromMavenOverride="$(readlink -f "$PREFIX/bin/aapt2")" \
+  -Pkotlin.compiler.execution.strategy=in-process \
+  -Djava.io.tmpdir="$HARNESS_SCRATCH/tmp" -Dorg.sqlite.tmpdir="$HARNESS_SCRATCH/tmp"
+```
+
+`local.properties` is machine-specific and git-ignored.
+
+## Privacy
+
+Local library playback and equalizer work fully offline. Online features make direct HTTPS requests only when you use them: Internet Archive search (`archive.org`) sends your search query, and LRCLIB lyrics (`lrclib.net`) sends the current track title, artist, album and duration. No accounts, tokens or provider credentials are stored or reused from the original iOS project. Backups are written only to the file you choose.
+
+## License and provenance
+
+The new Android implementation is licensed under **Apache License 2.0** (see [LICENSE](LICENSE)). The upstream `illaitar/puremusicios` repository has no LICENSE file; the derivative status of this port relies on permission from the copyright holder, as confirmed for this project. Third-party dependencies remain under their own licenses (see [NOTICE](NOTICE)).
