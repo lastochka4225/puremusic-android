@@ -18,6 +18,32 @@ android {
         targetSdk = 35
         versionCode = 26
         versionName = "0.1.25"
+        // Только ARM: на x86/x86_64 (эмуляторы) ONNX Runtime весит ~41 МБ и телефону не нужен.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            val store = System.getenv("PUREMUSIC_KEYSTORE")
+            val pass = System.getenv("PUREMUSIC_KS_PASS")
+            val alias = System.getenv("PUREMUSIC_KS_ALIAS") ?: "release"
+            if (!store.isNullOrBlank() && !pass.isNullOrBlank() && file(store).exists()) {
+                storeFile = file(store)
+                storePassword = pass
+                keyAlias = alias
+                keyPassword = pass
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     buildFeatures { compose = true; buildConfig = true }
