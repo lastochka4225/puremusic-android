@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
@@ -36,6 +37,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -57,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.puremusic.android.AppViewModel
 import dev.puremusic.android.data.AnalysisEntity
+import dev.puremusic.android.FolderImportUiState
 import dev.puremusic.android.data.PlaylistEntity
 import dev.puremusic.android.data.PlaybackProgressEntity
 import dev.puremusic.android.data.TrackEntity
@@ -81,6 +84,9 @@ fun LibraryScreen(
     selectedPlaylistId: Long?,
     player: PlayerUiState,
     onImport: () -> Unit,
+    onImportFolder: () -> Unit,
+    folderImport: FolderImportUiState,
+    onCancelFolderImport: () -> Unit,
     onOpenSearch: () -> Unit,
     onPlayWave: () -> Unit,
 ) {
@@ -150,6 +156,9 @@ fun LibraryScreen(
             onOpenSearch = onOpenSearch,
             onPlayWave = onPlayWave,
             onImport = onImport,
+            onImportFolder = onImportFolder,
+            folderImport = folderImport,
+            onCancelFolderImport = onCancelFolderImport,
             onPlayTrack = vm::playTrack,
             onPlayAll = vm::playAll,
             onToggleLike = vm::toggleLike,
@@ -224,6 +233,9 @@ private fun LibraryRoot(
     onOpenSearch: () -> Unit,
     onPlayWave: () -> Unit,
     onImport: () -> Unit,
+    onImportFolder: () -> Unit,
+    folderImport: FolderImportUiState,
+    onCancelFolderImport: () -> Unit,
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
     onPlayAll: (List<TrackEntity>) -> Unit,
     onToggleLike: (String) -> Unit,
@@ -257,6 +269,10 @@ private fun LibraryRoot(
             CircleIconButton(onClick = onImport) {
                 Icon(Icons.Outlined.Add, contentDescription = "Импортировать музыку", tint = Color.White)
             }
+            androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+            CircleIconButton(onClick = onImportFolder) {
+                Icon(Icons.Outlined.FolderOpen, contentDescription = "Импортировать папку с музыкой", tint = Color.White)
+            }
             Text(
                 "Моё",
                 style = MaterialTheme.typography.headlineMedium,
@@ -267,6 +283,35 @@ private fun LibraryRoot(
             )
             CircleIconButton(onClick = onOpenSearch) {
                 Icon(Icons.Outlined.Search, contentDescription = "Поиск", tint = Color.White)
+            }
+            Box(Modifier.size(42.dp))
+        }
+        if (folderImport.running) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (folderImport.total > 0) "Импорт папки: ${folderImport.done} из ${folderImport.total}" else "Сканирование папки…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onCancelFolderImport) { Text("Отменить") }
+                }
+                if (folderImport.total > 0) {
+                    LinearProgressIndicator(
+                        progress = { folderImport.done.toFloat() / folderImport.total.coerceAtLeast(1) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (folderImport.currentName.isNotBlank()) {
+                    Text(
+                        folderImport.currentName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF8E8E93),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         Box(
@@ -406,7 +451,7 @@ private fun LibraryRoot(
                         else -> "Нет треков"
                     },
                     when {
-                        tracks.isEmpty() -> "Нажмите «+» и выберите аудиофайлы на устройстве."
+                        tracks.isEmpty() -> "Нажмите «+» и выберите аудиофайлы или кнопку с папкой, чтобы импортировать всю папку."
                         filter == LibraryFilter.LIKED -> "Добавляйте треки в избранное через меню «⋯»."
                         filter == LibraryFilter.PODCASTS -> "Отметьте длинные записи как подкаст в меню «⋯»."
                         else -> "Добавьте музыку через импорт."

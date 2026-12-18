@@ -17,6 +17,9 @@ import dev.puremusic.android.analysis.AudioAnalyzer
 import dev.puremusic.android.analysis.AutoEqParser
 import dev.puremusic.android.data.AnalysisEntity
 import dev.puremusic.android.data.AudioFileDownloader
+import dev.puremusic.android.data.UpdateChecker
+import dev.puremusic.android.domain.UpdateCheck
+import dev.puremusic.android.domain.UpdateInfo
 import dev.puremusic.android.data.CoverFetcher
 import dev.puremusic.android.data.LibraryRepository
 import dev.puremusic.android.data.MusicDatabase
@@ -40,6 +43,8 @@ import dev.puremusic.android.audio.MashupRenderer
 import dev.puremusic.android.audio.StyleRenderer
 import dev.puremusic.android.audio.StemStyleRenderer
 import dev.puremusic.android.domain.StemKeys
+import dev.puremusic.android.domain.LibraryTrackRef
+import dev.puremusic.android.domain.TrackDedupe
 import dev.puremusic.android.separation.StemModelStore
 import dev.puremusic.android.separation.StemSeparator
 import dev.puremusic.android.domain.DailyWave
@@ -164,6 +169,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val connectedDeviceName: StateFlow<String?> = _connectedDeviceName.asStateFlow()
 
     private val archive = InternetArchiveSource()
+
+    private fun libraryTrackRefs(): List<LibraryTrackRef> =
+        tracks.value.map { LibraryTrackRef(it.uri, it.title, it.artist, it.durationMs) }
     private val _archiveState = MutableStateFlow(ArchiveSearchState())
     val archiveState: StateFlow<ArchiveSearchState> = _archiveState.asStateFlow()
     private var archiveJob: Job? = null
@@ -177,6 +185,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val KEY_DAILY_CURRENT = "daily_wave_current"
+        const val KEY_UPDATE_CHECK = "update_check_ms"
         const val KEY_DAILY_PREVIOUS = "daily_wave_previous"
         const val PREVIEW_DURATION_MS = 20_000L
     }
@@ -204,6 +213,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _stemSeparation = MutableStateFlow(StemSeparationUiState())
     val stemSeparation: StateFlow<StemSeparationUiState> = _stemSeparation.asStateFlow()
     private var stemSeparationJob: Job? = null
+    private val _folderImport = MutableStateFlow(FolderImportUiState())
+    val folderImport: StateFlow<FolderImportUiState> = _folderImport.asStateFlow()
+    private var folderImportJob: Job? = null
+    private val updateChecker = UpdateChecker(application)
+    private val _updateInfo = MutableStateFlow<UpdateInfo?>(null)
+    val updateInfo: StateFlow<UpdateInfo?> = _updateInfo.asStateFlow()
     private val _waveMood = MutableStateFlow(decodeWaveMood(prefs.getString("wave_mood", null)))
     val waveMood: StateFlow<WaveMood> = _waveMood.asStateFlow()
     private val _mashupRender = MutableStateFlow(MashupRenderUiState())
@@ -411,6 +426,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (!analyzeInternal(pending, announce = false)) autoAnalysisFailed.add(pending.uri)
             }
         }
+        checkForUpdatesIfDue()
+    }
+
+    /** Проверка выхода новой версии на GitHub: не чаще раза в 24 часа, диалог — только если версия новее. */
+    private fun checkForUpdatesIfDue() {
+        val now = System.currentTimeMillis()
+        val last = prefs.getLong(KEY_UPDATE_CHECK, 0L)
+        if (!UpdateCheck.shouldCheck(now, last)) return
+        prefs.edit().putLong(KEY_UPDATE_CHECK, now).apply()
+        viewModelScope.launch {
+            val info = runCatching { updateChecker.fetchLatest(BuildConfig.VERSION_NAME) }.getOrNull()
+            if (info != null) _updateInfo.value = info
+        }
+    }
+
+    fun dismissUpdate() {
+        _updateInfo.value = null
     }
 
     private fun saveQueueSnapshot() {
@@ -849,16 +881,68 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             _busy.value = true
-            val imported = runCatching { repository.importUris(uris, _podcastThresholdMinutes.value) }
+            val result = runCatching { repository.importUris(uris, _podcastThresholdMinutes.value) }
             _busy.value = false
-            _message.value = imported.fold(
-                onSuccess = { count -> if (count == 0) "Не удалось импортировать файлы" else "Импортировано треков: $count" },
+            _message.value = result.fold(
+                onSuccess = { summary -> summary.message() },
                 onFailure = { "Ошибка импорта: ${it.message ?: "неизвестная"}" },
             )
         }
     }
 
     fun clearMessage() { _message.value = null }
+
+    /** Импорт всей папки, выбранной через системный SAF-пикер: прогресс, пропуск дубликатов, отмена. */
+    fun importFolder(treeUri: Uri) {
+        if (_folderImport.value.running) {
+            _message.value = "Импорт папки уже идёт"
+            return
+        }
+        _folderImport.value = FolderImportUiState(running = true)
+        folderImportJob = viewModelScope.launch {
+            val result = runCatching {
+                repository.importFolder(
+                    treeUri = treeUri,
+                    existingUris = tracks.value.map { it.uri }.toSet(),
+                    podcastThresholdMinutes = _podcastThresholdMinutes.value,
+                    onProgress = { done, total, name ->
+                        _folderImport.value = _folderImport.value.copy(
+                            running = true,
+                            done = done,
+                            total = total,
+                            currentName = name,
+                        )
+                    },
+                    isCancelled = { !isActive },
+                )
+            }
+            result.fold(
+                onSuccess = { summary ->
+                    _folderImport.value = FolderImportUiState(
+                        running = false,
+                        done = summary.total,
+                        total = summary.total,
+                        added = summary.added,
+                        skipped = summary.skipped,
+                        failed = summary.failed,
+                        skippedShort = summary.skippedShort,
+                    )
+                    _message.value = summary.message()
+                },
+                onFailure = { error ->
+                    val cancelled = error is kotlinx.coroutines.CancellationException
+                    val text = if (cancelled) null else "Не удалось импортировать папку: ${error.message ?: "ошибка"}"
+                    _folderImport.value = FolderImportUiState(error = text)
+                    _message.value = if (cancelled) "Импорт папки отменён" else text
+                },
+            )
+        }
+    }
+
+    fun cancelFolderImport() {
+        folderImportJob?.cancel()
+        folderImportJob = null
+    }
 
     fun playTrack(track: TrackEntity, list: List<TrackEntity> = tracks.value) {
         val target = if (list.isEmpty()) listOf(track) else list
@@ -1470,6 +1554,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val source = onlineSources[_onlineState.value.sourceId] ?: return
         val key = "online:${track.id}"
         viewModelScope.launch {
+            if (TrackDedupe.findDuplicate(track.title, track.artist, track.durationMs, libraryTrackRefs()) != null) {
+                _downloadState.value = DownloadUiState(completedKeys = _downloadState.value.completedKeys + key)
+                _message.value = "Уже в библиотеке: ${track.title}"
+                return@launch
+            }
             _downloadState.value = _downloadState.value.copy(activeKey = key, progress = 0)
             val result = runCatching {
                 val streamUrl = source.resolveStream(track)
@@ -1603,6 +1692,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         val key = "online:${track.id}"
         viewModelScope.launch {
+            if (TrackDedupe.findDuplicate(track.title, track.artist, track.durationMs, libraryTrackRefs()) != null) {
+                _downloadState.value = DownloadUiState(completedKeys = _downloadState.value.completedKeys + key)
+                _message.value = "Уже в библиотеке: ${track.title}"
+                return@launch
+            }
             _downloadState.value = _downloadState.value.copy(activeKey = key, progress = 0)
             val result = runCatching {
                 val streamUrl = yandex.resolveStream(track)
@@ -1650,7 +1744,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val result = runCatching {
                 val remoteTracks = archive.resolveTracks(item.identifier)
                 if (remoteTracks.isEmpty()) error("в объекте нет аудиофайлов")
+                val known = libraryTrackRefs().toMutableList()
+                var added = 0
+                var skipped = 0
                 remoteTracks.forEachIndexed { index, remote ->
+                    if (TrackDedupe.findDuplicate(remote.title, remote.artist, remote.durationMs, known) != null) {
+                        skipped++
+                        return@forEachIndexed
+                    }
                     val downloaded = downloader.download(
                         url = remote.uri,
                         displayName = remote.filename.ifBlank { remote.title },
@@ -1658,27 +1759,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         val overall = ((index * 100 + percent) / remoteTracks.size).coerceIn(0, 100)
                         _downloadState.value = _downloadState.value.copy(progress = overall)
                     }
-                    repository.saveTrack(
-                        applyPodcastRule(
-                            TrackEntity(
-                                uri = Uri.fromFile(downloaded.file).toString(),
-                                title = remote.title,
-                                artist = remote.artist,
-                                album = remote.album,
-                                durationMs = remote.durationMs,
-                                sizeBytes = downloaded.sizeBytes,
-                                mime = remote.mime,
-                                filename = downloaded.file.name,
-                            ),
+                    val entity = applyPodcastRule(
+                        TrackEntity(
+                            uri = Uri.fromFile(downloaded.file).toString(),
+                            title = remote.title,
+                            artist = remote.artist,
+                            album = remote.album,
+                            durationMs = remote.durationMs,
+                            sizeBytes = downloaded.sizeBytes,
+                            mime = remote.mime,
+                            filename = downloaded.file.name,
                         ),
                     )
+                    repository.saveTrack(entity)
+                    added++
+                    known += LibraryTrackRef(entity.uri, entity.title, entity.artist, entity.durationMs)
                 }
-                remoteTracks.size
+                added to skipped
             }
             result.fold(
-                onSuccess = { count ->
+                onSuccess = { (added, skipped) ->
                     _downloadState.value = DownloadUiState(completedKeys = _downloadState.value.completedKeys + key)
-                    _message.value = "Скачано в библиотеку треков: $count"
+                    _message.value = when {
+                        added == 0 && skipped > 0 -> "Все треки уже в библиотеке: $skipped"
+                        skipped > 0 -> "Скачано в библиотеку треков: $added · уже было: $skipped"
+                        else -> "Скачано в библиотеку треков: $added"
+                    }
                 },
                 onFailure = { error ->
                     _downloadState.value = _downloadState.value.copy(activeKey = null, progress = null)
@@ -2059,4 +2165,16 @@ data class StemSeparationUiState(
     val readyUris: Set<String> = emptySet(),
     val cacheBytes: Long = 0L,
     val cachedCount: Int = 0,
+)
+
+data class FolderImportUiState(
+    val running: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val currentName: String = "",
+    val added: Int = 0,
+    val skipped: Int = 0,
+    val failed: Int = 0,
+    val skippedShort: Int = 0,
+    val error: String? = null,
 )

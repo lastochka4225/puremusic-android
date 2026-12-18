@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -44,6 +45,8 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -54,6 +57,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -78,7 +82,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import dev.puremusic.android.AppViewModel
+import dev.puremusic.android.BuildConfig
 import dev.puremusic.android.data.TrackEntity
 
 private data class MainTab(val label: String, val icon: ImageVector)
@@ -97,6 +103,7 @@ fun AppRoot(vm: AppViewModel) {
     val styleRender by vm.styleRender.collectAsState()
     val stemModel by vm.stemModel.collectAsState()
     val stemSeparation by vm.stemSeparation.collectAsState()
+    val folderImport by vm.folderImport.collectAsState()
     val mashupRender by vm.mashupRender.collectAsState()
     val waveMood by vm.waveMood.collectAsState()
     val mashupPreview by vm.mashupPreview.collectAsState()
@@ -110,6 +117,7 @@ fun AppRoot(vm: AppViewModel) {
     val connectedDeviceName by vm.connectedDeviceName.collectAsState()
     val lyricsState by vm.lyricsState.collectAsState()
     val providerSettings by vm.providerSettings.collectAsState()
+    val updateInfo by vm.updateInfo.collectAsState()
     val analyses by vm.analyses.collectAsState()
     val listeningStats by vm.listeningStats.collectAsState()
     val playbackProgress by vm.playbackProgress.collectAsState()
@@ -215,6 +223,10 @@ fun AppRoot(vm: AppViewModel) {
         vm.importUris(uris)
     }
     val launchImport = { importer.launch(arrayOf("audio/*")) }
+    val folderImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(vm::importFolder)
+    }
+    val launchFolderImport = { folderImporter.launch(null) }
     val backupExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let(vm::exportBackup)
     }
@@ -357,6 +369,7 @@ fun AppRoot(vm: AppViewModel) {
                 dailyEntries = dailyState.entries,
                 onPlayTrack = { track, list -> vm.playTrack(track, list) },
                 onImport = launchImport,
+                onImportFolder = launchFolderImport,
                 onToggleLike = vm::toggleLike,
                 onAddToPlaylist = { trackForPlaylist = it },
                 onPlayNext = vm::playNext,
@@ -390,6 +403,9 @@ fun AppRoot(vm: AppViewModel) {
                 selectedPlaylistId = selectedPlaylistId,
                 player = player,
                 onImport = launchImport,
+                onImportFolder = launchFolderImport,
+                folderImport = folderImport,
+                onCancelFolderImport = vm::cancelFolderImport,
                 onOpenSearch = { tab = 1 },
                 onPlayWave = vm::playMyWave,
             )
@@ -447,6 +463,39 @@ fun AppRoot(vm: AppViewModel) {
     }
 
     val currentTrack = tracks.firstOrNull { it.uri == player.mediaId }
+    updateInfo?.let { info ->
+        val uriHandler = LocalUriHandler.current
+        AlertDialog(
+            onDismissRequest = vm::dismissUpdate,
+            containerColor = Color(0xFF1C1C1E),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFB8B8BE),
+            title = { Text("Вышла версия ${info.version}") },
+            text = {
+                Column {
+                    Text("У вас установлена версия ${BuildConfig.VERSION_NAME}. Скачайте обновление с GitHub.")
+                    if (info.notes.isNotBlank()) {
+                        Text(
+                            info.notes,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 8,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    runCatching { uriHandler.openUri(info.downloadUrl ?: info.releaseUrl) }
+                    vm.dismissUpdate()
+                }) { Text("Скачать") }
+            },
+            dismissButton = {
+                TextButton(onClick = vm::dismissUpdate) { Text("Позже") }
+            },
+        )
+    }
     if (showNowPlaying && player.hasMedia) {
         NowPlayingDialog(
             player = player,

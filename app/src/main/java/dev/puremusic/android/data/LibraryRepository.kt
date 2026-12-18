@@ -3,6 +3,11 @@ package dev.puremusic.android.data
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import dev.puremusic.android.domain.FileImportSummary
+import dev.puremusic.android.domain.FolderImport
+import dev.puremusic.android.domain.FolderImportSummary
+import dev.puremusic.android.domain.LibraryTrackRef
+import dev.puremusic.android.domain.TrackDedupe
 import dev.puremusic.android.domain.shouldAutoMarkPodcast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -16,22 +21,118 @@ class LibraryRepository(private val context: Context, private val db: MusicDatab
     val playHistory: Flow<List<PlayEventEntity>> = db.playEventDao().observeRecent(300)
     val playbackProgress: Flow<List<PlaybackProgressEntity>> = db.playbackProgressDao().observeAll()
 
-    suspend fun importUris(uris: List<Uri>, podcastThresholdMinutes: Int = 0): Int = withContext(Dispatchers.IO) {
-        val items = uris.mapNotNull { original ->
-            runCatching {
+    suspend fun importUris(uris: List<Uri>, podcastThresholdMinutes: Int = 0): FileImportSummary = withContext(Dispatchers.IO) {
+        var added = 0
+        var failed = 0
+        var skippedShort = 0
+        var skippedExisting = 0
+        val known = knownTracks()
+        for (original in uris) {
+            val track = runCatching {
                 val uri = keepReadableCopy(original)
                 readTrack(uri)
             }.getOrNull()
-        }
-            .map { track ->
-                if (shouldAutoMarkPodcast(track.durationMs, podcastThresholdMinutes)) {
-                    track.copy(isPodcast = true)
-                } else {
-                    track
-                }
+            if (track == null) {
+                failed++
+                continue
             }
-        if (items.isNotEmpty()) db.trackDao().upsertAll(items)
-        items.size
+            if (TrackDedupe.findDuplicate(track.title, track.artist, track.durationMs, known, uri = track.uri) != null) {
+                skippedExisting++
+                continue
+            }
+            if (FolderImport.isTooShort(track.durationMs)) {
+                skippedShort++
+                continue
+            }
+            val prepared = if (shouldAutoMarkPodcast(track.durationMs, podcastThresholdMinutes)) {
+                track.copy(isPodcast = true)
+            } else {
+                track
+            }
+            val saved = runCatching { db.trackDao().upsertAll(listOf(prepared)) }.isSuccess
+            if (saved) {
+                added++
+                known += LibraryTrackRef(prepared.uri, prepared.title, prepared.artist, prepared.durationMs)
+            } else {
+                failed++
+            }
+        }
+        FileImportSummary(added = added, skippedShort = skippedShort, failed = failed, skippedExisting = skippedExisting)
+    }
+
+    private suspend fun knownTracks(): MutableList<LibraryTrackRef> =
+        db.trackDao().getAll().map { LibraryTrackRef(it.uri, it.title, it.artist, it.durationMs) }.toMutableList()
+
+    /**
+     * Импорт всей папки, выбранной через системный SAF-пикер: обходит дерево, пропускает
+     * уже импортированное и дубликаты, читает метаданные и сохраняет треки. Прогресс
+     * вызывается по каждому файлу; отмена проверяется между файлами.
+     */
+    suspend fun importFolder(
+        treeUri: Uri,
+        existingUris: Set<String>,
+        podcastThresholdMinutes: Int = 0,
+        onProgress: (done: Int, total: Int, name: String) -> Unit = { _, _, _ -> },
+        isCancelled: () -> Boolean = { false },
+    ): FolderImportSummary = withContext(Dispatchers.IO) {
+        val scanner = SafFolderScanner(context)
+        scanner.persistTreePermission(treeUri)
+        val found = scanner.scan(treeUri)
+        val selected = FolderImport.select(found, existingUris)
+        val skipped = (found.size - selected.size).coerceAtLeast(0)
+        var added = 0
+        var failed = 0
+        var skippedShort = 0
+        var skippedExisting = skipped
+        val known = knownTracks()
+        for ((index, candidate) in selected.withIndex()) {
+            if (isCancelled()) {
+                return@withContext FolderImportSummary(
+                    added = added,
+                    skipped = skippedExisting + (selected.size - index),
+                    failed = failed,
+                    total = found.size,
+                    skippedShort = skippedShort,
+                )
+            }
+            onProgress(index, selected.size, candidate.name)
+            val track = runCatching {
+                val uri = keepReadableCopy(Uri.parse(candidate.uri))
+                readTrack(uri)
+            }.getOrNull()
+            if (track == null) {
+                failed++
+                continue
+            }
+            if (TrackDedupe.findDuplicate(track.title, track.artist, track.durationMs, known, uri = track.uri) != null) {
+                skippedExisting++
+                continue
+            }
+            if (FolderImport.isTooShort(track.durationMs)) {
+                skippedShort++
+                continue
+            }
+            val finalTrack = if (shouldAutoMarkPodcast(track.durationMs, podcastThresholdMinutes)) {
+                track.copy(isPodcast = true)
+            } else {
+                track
+            }
+            val saved = runCatching { db.trackDao().upsertAll(listOf(finalTrack)) }.isSuccess
+            if (saved) {
+                added++
+                known += LibraryTrackRef(finalTrack.uri, finalTrack.title, finalTrack.artist, finalTrack.durationMs)
+            } else {
+                failed++
+            }
+        }
+        onProgress(selected.size, selected.size, "")
+        FolderImportSummary(
+            added = added,
+            skipped = skippedExisting,
+            failed = failed,
+            total = found.size,
+            skippedShort = skippedShort,
+        )
     }
 
     suspend fun markLongTracksAsPodcasts(thresholdMinutes: Int): Int = withContext(Dispatchers.IO) {
@@ -85,6 +186,9 @@ class LibraryRepository(private val context: Context, private val db: MusicDatab
      */
     private fun keepReadableCopy(uri: Uri): Uri {
         if (uri.scheme == "file") return uri
+        // Файл из дерева, на которое уже есть сохранённое разрешение (импорт папки):
+        // читаем по месту, не копируя папку музыки в приватное хранилище.
+        if (hasPersistedTreeGrant(uri)) return uri
         val persisted = runCatching {
             resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             true
@@ -103,6 +207,16 @@ class LibraryRepository(private val context: Context, private val db: MusicDatab
             input.use { source -> target.outputStream().use { out -> source.copyTo(out) } }
         }
         return Uri.fromFile(target)
+    }
+
+    /** Документ лежит под сохранённым SAF-разрешением на дерево (content://…/tree/…). */
+    private fun hasPersistedTreeGrant(uri: Uri): Boolean {
+        val value = uri.toString()
+        return runCatching {
+            resolver.persistedUriPermissions.any { permission ->
+                permission.isReadPermission && value.startsWith(permission.uri.toString() + "/")
+            }
+        }.getOrDefault(false)
     }
 
     private fun removeImportedFile(uri: String) {

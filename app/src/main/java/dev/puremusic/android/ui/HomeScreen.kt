@@ -25,7 +25,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -82,6 +84,7 @@ fun HomeScreen(
     dailyEntries: List<DailyWaveEntry>,
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
     onImport: () -> Unit,
+    onImportFolder: () -> Unit,
     onToggleLike: (String) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit,
     onPlayNext: (TrackEntity) -> Unit,
@@ -225,10 +228,16 @@ fun HomeScreen(
 
         if (tracks.isEmpty()) {
             item {
-                EmptyState(
-                    "Пока пусто",
-                    "Импортируйте MP3, M4A, FLAC, WAV или Opus — файлы останутся на устройстве, а библиотека сохранит только метаданные и доступ к ним.",
-                )
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    EmptyState(
+                        "Пока пусто",
+                        "Импортируйте MP3, M4A, FLAC, WAV или Opus — файлы останутся на устройстве, а библиотека сохранит только метаданные и доступ к ним.",
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = onImport) { Text("Импортировать файлы") }
+                        OutlinedButton(onClick = onImportFolder) { Text("Импортировать папку") }
+                    }
+                }
             }
         }
     }

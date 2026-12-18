@@ -2,10 +2,11 @@
 
 Обозначения: ✅ реализовано и проверено · 🟡 частично · ⬜ запланировано.
 
-Срез: Android **0.1.26** (versionCode 27, `applicationId = "com.salt.music"`), 160 JVM-тестов. Обновлено 2026-12-18 после раундов 0.1.21–0.1.25 (стемы, блик волны, 120 Гц, статус-бар в плеере).
+Срез: Android **0.1.27** (versionCode 28, `applicationId = "com.salt.music"`), 180 JVM-тестов. Обновлено 2026-12-18 после раундов 0.1.21–0.1.27 (стемы, блик волны, 120 Гц, статус-бар в плеере, импорт папки, проверка обновлений).
 
 ## 1. Library and files
 - ✅ SAF import of local audio + persistable URI permission
+- ✅ Folder import via `OpenDocumentTree`: recursive tree scan (DocumentFile), progress with cancel, persisted tree permission (files read in place, no copy), audio detection by mime/extension, hidden folders skipped; short clips (< 30 s) and duplicates (same URI or same title+artist+duration ±2 s) are skipped both for files and folders
 - ✅ Open audio from other apps (`ACTION_VIEW`, singleTop + onNewIntent); files that arrive with only a temporary grant are copied into `files/imports/` so they stay playable after restart, and removed together with the track
 - ✅ Room library, migrations v1→v2→v3→v4→v5→v6→v7→v8→v9→v10, exported schema
 - ✅ Title/artist/album/duration/size metadata, filename parsing
@@ -45,7 +46,7 @@
 - ✅ Dedicated «Яндекс Музыка» tab in Search (replaces the Internet Archive tab): with a token it loads «Мне нравится» first (`account/status` → `users/{uid}/likes/tracks` → `tracks?track-ids=…` in batches of 100, freshest first), 2+ typed characters switch the same tab to `/search?type=track` results; play resolves the stream via `download-info`, download saves to the library
 - ⬜ Bandcamp и YouTube/YouTube Music (нет публичного API аудио и поиска; обходы anti-bot / InnerTube не поддерживаются)
 - 🟡 Unified online search: local + «Яндекс Музыка» + online catalog tabs; the Internet Archive UI tab was replaced (client code kept, no tab); direct-stream downloads implemented
-- ✅ Direct URL downloads with progress into app storage and automatic library import
+- ✅ Direct URL downloads with progress into app storage and automatic library import; downloads skip tracks already in the library (by title/artist/duration) and report «Уже в библиотеке»
 - ✅ Unencrypted HLS download: master playlist variant selection, media segments and EXT-X-MAP concatenation; encrypted HLS rejected
 - ✅ Shared 512 MB LRU stream cache for HTTP/HLS via Media3 `CacheDataSource`/`SimpleCache`, with size and clear action in Settings
 - ⬜ Encrypted HLS, quality repacking
@@ -101,6 +102,7 @@
 
 ## 7. Platform integrations
 - ✅ Android notification + MediaSession (custom `PureMusicNotificationProvider`, channel `puremusic_playback`)
+- ✅ Update check on launch: GitHub latest release (anon API), at most once per 24 h; dialog with «Скачать» only when a newer version exists (`UpdateCheck`, `UpdateChecker`)
 - ✅ Now Playing is edge-to-edge: the full-screen dialog window is stretched to the display and its frame insets disabled (`fitInsetsTypes = 0`, `layoutInDisplayCutoutMode = always`, transparent window background), so the scene gradient draws behind the status bar with white icons and no black band; content still respects `statusBarsPadding`/`navigationBarsPadding`
 - ✅ 120 Hz-ready rendering: display's highest refresh rate requested via `preferredRefreshRate` (Android 11+) / highest-frequency display mode (older); custom animations advanced by `withFrameNanos` with state read only in draw/layer phase (no per-frame recomposition), glass backdrop re-recorded ≤ 60 Hz while UI draws at full rate, home card animation paused when covered by full-screen dialogs. Measured on vivo X200 Pro (mode 1440×3168@120): 8.3 ms vsync, Home animation ~117–121 fps with 1–2 % janky frames, Now Playing live cover ~120 fps, scrolling 120 Hz with ~7 % janky frames (mostly touch-input latency).
 - ✅ vivo OriginOS Origin Island support: built as `com.salt.music` (whitelisted package) — status-bar capsule, expanded island and Origin Player card driven by the standard MediaSession; Settings.Secure `MusicWidgetMix_MusicSource` switched to the app on this device
