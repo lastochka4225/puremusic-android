@@ -133,6 +133,22 @@ gradle :app:testDebugUnitTest :app:assembleDebug \
 
 `local.properties` is machine-specific and git-ignored.
 
+### Release build
+
+Release signing reads `PUREMUSIC_KEYSTORE`, `PUREMUSIC_KS_PASS` and `PUREMUSIC_KS_ALIAS` (default `release`) from the environment — no keystore or password is stored in the repository. With the same on-device flags:
+
+```bash
+PUREMUSIC_KEYSTORE=$HOME/.android/release.jks \
+PUREMUSIC_KS_PASS="$(cat $HOME/.android/release.pass)" \
+PUREMUSIC_KS_ALIAS=release \
+gradle :app:assembleRelease \
+  -Pandroid.aapt2FromMavenOverride="$(readlink -f "$PREFIX/bin/aapt2")" \
+  -Pkotlin.compiler.execution.strategy=in-process \
+  -Djava.io.tmpdir="$HARNESS_SCRATCH/tmp"
+```
+
+The signed APK is written to `app/build/outputs/apk/release/app-release.apk` (ARM-only: arm64-v8a + armeabi-v7a, about 46 MB). Version 0.1.25 was published as GitHub Release `v0.1.25`.
+
 ## Privacy
 
 Local library playback, analysis and creative rendering work fully offline. Online features make direct HTTPS requests only when you use them: the built-in providers contact `archive.org`, `lrclib.net`, `api.deezer.com`, `itunes.apple.com`, `api.jamendo.com`, `api.soundcloud.com`, `api.music.yandex.net`, GitHub for the AutoEQ catalog, and Hugging Face (`huggingface.co`) when you download the optional HTDemucs model. Provider credentials you enter in Settings (Jamendo `client_id`, SoundCloud `client_id`, Yandex OAuth token) are stored only in the app's local preferences and are sent only to that provider. No accounts, tokens or provider credentials are reused from the original iOS project. Backups, exports and rendered tracks are written only to locations you choose or to the app's private storage.
