@@ -210,6 +210,18 @@ class PlaybackConnection(
         publish(c)
     }
 
+    /** Дописать треки в конец очереди, не прерывая воспроизведение (бесконечная «Моя волна»). */
+    fun appendToQueue(tracks: List<TrackEntity>) {
+        if (tracks.isEmpty()) return
+        val c = controller
+        if (c == null || c.mediaItemCount == 0) {
+            playQueue(tracks, 0)
+            return
+        }
+        c.addMediaItems(tracks.map(::mediaItem))
+        publish(c)
+    }
+
     private fun applyQueue(
         controller: MediaController,
         tracks: List<TrackEntity>,

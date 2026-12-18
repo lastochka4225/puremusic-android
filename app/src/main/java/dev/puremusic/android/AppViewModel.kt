@@ -68,6 +68,10 @@ import dev.puremusic.android.domain.nextCrossfadeSeconds
 import dev.puremusic.android.domain.filterPlaylistTracks
 import dev.puremusic.android.domain.localQueueUris
 import dev.puremusic.android.domain.myWave
+import dev.puremusic.android.domain.pruneWaveHistory
+import dev.puremusic.android.domain.decodeWaveHistory
+import dev.puremusic.android.domain.encodeWaveHistory
+import dev.puremusic.android.domain.nextWaveBatch
 import dev.puremusic.android.domain.normalizationVolume
 import dev.puremusic.android.domain.nextPodcastThreshold
 import dev.puremusic.android.domain.podcastThresholdLabel
@@ -188,6 +192,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val KEY_DAILY_CURRENT = "daily_wave_current"
+        const val KEY_WAVE_HISTORY = "wave_history"
         const val KEY_UPDATE_CHECK = "update_check_ms"
         const val KEY_DAILY_PREVIOUS = "daily_wave_previous"
         const val PREVIEW_DURATION_MS = 20_000L
@@ -224,6 +229,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val updateInfo: StateFlow<UpdateInfo?> = _updateInfo.asStateFlow()
     private val _waveMood = MutableStateFlow(decodeWaveMood(prefs.getString("wave_mood", null)))
     val waveMood: StateFlow<WaveMood> = _waveMood.asStateFlow()
+    // Бесконечная «Моя волна»: активная сессия и история проигрывания для отсева повторов на сутки.
+    private var waveSessionActive = false
+    private var waveSessionSeed = 0L
+    private val waveSessionPlayed = LinkedHashSet<String>()
+    private val waveHistory: MutableMap<String, Long> =
+        decodeWaveHistory(prefs.getString(KEY_WAVE_HISTORY, null)).toMutableMap()
     private val _mashupRender = MutableStateFlow(MashupRenderUiState())
     val mashupRender: StateFlow<MashupRenderUiState> = _mashupRender.asStateFlow()
     private val _mashupPreview = MutableStateFlow(MashupPreviewUiState())
@@ -362,6 +373,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             playback.state.map { Triple(it.queue, it.currentIndex, it.isPlaying) }
                 .distinctUntilChanged()
                 .collect { saveQueueSnapshot() }
+        }
+        viewModelScope.launch {
+            playback.state
+                .map { Triple(it.queue.size, it.currentIndex, it.mediaId) }
+                .distinctUntilChanged()
+                .collect { (size, index, _) -> maybeExtendWave(size, index) }
         }
         viewModelScope.launch {
             var ticks = 0
@@ -948,6 +965,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playTrack(track: TrackEntity, list: List<TrackEntity> = tracks.value) {
+        disableWaveSession()
         val target = if (list.isEmpty()) listOf(track) else list
         val index = target.indexOfFirst { it.uri == track.uri }.coerceAtLeast(0)
         viewModelScope.launch {
@@ -970,6 +988,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playAll(list: List<TrackEntity> = tracks.value) {
+        disableWaveSession()
         if (list.isNotEmpty()) playback.playQueue(list, 0)
     }
 
@@ -988,21 +1007,81 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun playMyWave() {
         val all = tracks.value
         if (all.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val seed = now
         val artist = player.value.artist.takeIf { it.isNotBlank() }
-        playback.playQueue(
-            myWave(
-                tracks = all,
-                seedArtist = artist,
-                seed = System.currentTimeMillis(),
-                analyses = analyses.value,
-                seedTrackUri = player.value.mediaId,
-                mood = _waveMood.value,
-            ),
-            0,
+        val wave = nextWaveBatch(
+            tracks = all,
+            sessionPlayed = emptySet(),
+            history = waveHistory,
+            nowMs = now,
+            nowPlayingUri = player.value.mediaId,
+            seedArtist = artist,
+            seed = seed,
+            analyses = analyses.value,
+            mood = _waveMood.value,
+            limit = 25,
         )
+        if (wave.isEmpty()) return
+        waveSessionSeed = seed
+        waveSessionPlayed.clear()
+        markWavePlayed(wave, now)
+        waveSessionActive = true
+        playback.playQueue(wave, 0)
+    }
+
+    /** Запоминаем проигранные в «Моей волне» треки (в сессии и в истории на сутки/неделю). */
+    private fun markWavePlayed(batch: List<TrackEntity>, nowMs: Long) {
+        for (track in batch) {
+            waveSessionPlayed += track.uri
+            waveHistory[track.uri] = nowMs
+        }
+        val pruned = pruneWaveHistory(waveHistory, nowMs)
+        waveHistory.clear()
+        waveHistory.putAll(pruned)
+        prefs.edit().putString(KEY_WAVE_HISTORY, encodeWaveHistory(waveHistory)).apply()
+    }
+
+    private fun disableWaveSession() {
+        waveSessionActive = false
+        waveSessionPlayed.clear()
+    }
+
+    /** Когда «Моя волна» подходит к концу очереди — досыпаем следующую порцию треков. */
+    private fun maybeExtendWave(queueSize: Int, currentIndex: Int) {
+        if (!waveSessionActive) return
+        if (queueSize <= 0 || currentIndex < 0) return
+        if (playback.state.value.repeatMode == Player.REPEAT_MODE_ONE) return
+        if (queueSize - 1 - currentIndex > 2) return
+        extendWaveQueue()
+    }
+
+    private fun extendWaveQueue() {
+        val all = tracks.value
+        if (all.isEmpty()) return
+        val state = playback.state.value
+        val now = System.currentTimeMillis()
+        val currentTrack = all.firstOrNull { it.uri == state.mediaId }
+        val batch = nextWaveBatch(
+            tracks = all,
+            sessionPlayed = waveSessionPlayed,
+            history = waveHistory,
+            nowMs = now,
+            nowPlayingUri = state.mediaId,
+            seedArtist = currentTrack?.artist?.takeIf { it.isNotBlank() }
+                ?: state.artist.takeIf { it.isNotBlank() },
+            seed = waveSessionSeed + waveSessionPlayed.size * 7919L + now % 1000L,
+            analyses = analyses.value,
+            mood = _waveMood.value,
+            limit = 15,
+        )
+        if (batch.isEmpty()) return
+        markWavePlayed(batch, now)
+        playback.appendToQueue(batch)
     }
 
     fun playDaily(startAt: Int = 0, shuffled: Boolean = false) {
+        disableWaveSession()
         val state = _dailyState.value
         val byUri = tracks.value.associateBy { it.uri }
         val queue = state.entries.mapNotNull { byUri[it.uri] }
@@ -1538,6 +1617,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     durationMs = track.durationMs,
                     filename = track.title,
                 )
+                disableWaveSession()
                 playback.playQueue(listOf(entity), 0)
                 _onlineState.value = _onlineState.value.copy(resolvingId = null)
                 _message.value = "Воспроизведение: ${track.title}"
@@ -1843,6 +1923,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _yandexState.value = _yandexState.value.copy(resolvingId = track.id, playError = null)
             val result = runCatching { yandex.resolveStream(track) }
             result.onSuccess { streamUrl ->
+                disableWaveSession()
                 playback.playQueue(
                     listOf(
                         TrackEntity(
@@ -2101,6 +2182,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     _archiveState.value = _archiveState.value.copy(resolvingId = null, playError = failure)
                     _message.value = failure
                 } else {
+                    disableWaveSession()
                     playback.playQueue(remoteTracks, 0)
                     _archiveState.value = _archiveState.value.copy(resolvingId = null)
                     _message.value = "Воспроизведение: ${item.title}"

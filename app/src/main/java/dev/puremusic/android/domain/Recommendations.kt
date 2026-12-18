@@ -53,6 +53,59 @@ fun myWave(
         .map { it.first }
 }
 
+/**
+ * Следующая порция «Моей волны» для бесконечного воспроизведения.
+ * 1) Сначала — треки, которые ещё не звучали в этой сессии и не проигрывались
+ *    за последние сутки (по истории [history]).
+ * 2) Если свежие закончились — повторять можно, но только то, что звучало
+ *    давнее всего (то есть не чаще, чем раз в сутки для каждого трека),
+ *    и никогда — текущий трек.
+ */
+fun nextWaveBatch(
+    tracks: List<TrackEntity>,
+    sessionPlayed: Set<String>,
+    history: Map<String, Long>,
+    nowMs: Long,
+    nowPlayingUri: String?,
+    seedArtist: String?,
+    seed: Long,
+    analyses: Map<String, AnalysisEntity> = emptyMap(),
+    mood: WaveMood = WaveMood(),
+    limit: Int = 15,
+    cooldownMs: Long = WAVE_COOLDOWN_MS,
+): List<TrackEntity> {
+    if (tracks.isEmpty()) return emptyList()
+    val recent = waveCooldownSet(history, nowMs, cooldownMs)
+    val fresh = tracks.filter { it.uri !in sessionPlayed && it.uri !in recent && it.uri != nowPlayingUri }
+    if (fresh.isNotEmpty()) {
+        return myWave(
+            tracks = fresh,
+            seedArtist = seedArtist,
+            seed = seed,
+            limit = limit,
+            analyses = analyses,
+            seedTrackUri = nowPlayingUri,
+            mood = mood,
+        )
+    }
+    // Свежих не осталось: повторяем самые давние треки (по одному «кругу» от старых
+    // к новым), текущий трек не трогаем — так повторы максимально разнесены по времени.
+    val candidates = tracks.filter { it.uri != nowPlayingUri }
+    if (candidates.isEmpty()) return emptyList()
+    val oldestTime = candidates.minOf { history[it.uri] ?: Long.MIN_VALUE }
+    val tier = candidates.filter { (history[it.uri] ?: Long.MIN_VALUE) == oldestTime }
+    val pool = tier.ifEmpty { candidates }
+    return myWave(
+        tracks = pool,
+        seedArtist = seedArtist,
+        seed = seed,
+        limit = minOf(limit, pool.size),
+        analyses = analyses,
+        seedTrackUri = nowPlayingUri,
+        mood = mood,
+    )
+}
+
 private fun moodBonus(track: TrackEntity, analysis: AnalysisEntity?, mood: WaveMood): Double {
     var bonus = 0.0
     bonus += axisBonus(mood.tempo, moodTempo(analysis), 0.6)

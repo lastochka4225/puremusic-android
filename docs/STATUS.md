@@ -2,7 +2,7 @@
 
 Обозначения: ✅ реализовано и проверено · 🟡 частично · ⬜ запланировано.
 
-Срез: Android **0.1.32** (versionCode 33, `applicationId = "com.salt.music"`), 188 JVM-тестов. Обновлено 2026-12-18 после раундов 0.1.21–0.1.32 (стемы, блик волны, 120 Гц, статус-бар в плеере, импорт папки, проверка обновлений, свайпы в плеере, поиск исполнителей/альбомов Яндекса и скачивание выбором/альбомом, свайп-переключение треков).
+Срез: Android **0.1.33** (versionCode 34, `applicationId = "com.salt.music"`), 193 JVM-теста. Обновлено 2026-12-18 после раундов 0.1.21–0.1.33 (стемы, блик волны, 120 Гц, статус-бар в плеере, импорт папки, проверка обновлений, свайпы в плеере, поиск исполнителей/альбомов Яндекса, скачивание выбором/альбомом, свайп-переключение треков, бесконечная «Моя волна»).
 
 ## 1. Library and files
 - ✅ SAF import of local audio + persistable URI permission
@@ -37,6 +37,7 @@
 ## 3. Search and discovery
 - ✅ Local fuzzy search with RU↔EN transliteration, layout switch, typo tolerance
 - ✅ Search history (local, last 12 unique queries, chips in Search + clear)
+- ✅ Endless «Моя волна»: when the queue has ≤ 2 tracks left, the next batch (15) is appended without interrupting playback (`appendToQueue`); a track is not repeated within 24 h (persisted 7-day play history in prefs), and once the whole library was played within a day repeats are taken oldest-first (least recently played) and never the current track (`nextWaveBatch`, `WaveEndlessTest`)
 - ✅ Local «Моя волна» with 8 mood presets: «Настроить» on the Home card opens picture cards (Сбалансированное, Спокойное, Светлое, Энергичное, Грустное, Ночное, Новое, Знакомое); «Применить» saves the mood, rebuilds the wave and starts playback immediately, «Сбросить» returns to neutral; the mood is persisted and shown under «Моя волна». Scoring weights tempo (BPM), energy (LUFS/loudness), valence (major/minor key) and novelty (liked/played). The «Радио» tile in Now Playing starts «Моя волна»
 - ✅ «На каждый день» (плейлист дня): план на день (25 треков / до 100 мин) из корзин «знакомые» (лайки и игранные за 14 дней), «забытые» (60+ дней не трогали) и «библиотека»; вчерашнее не повторяется, «Обновить» уводит заменённые треки в конец, порядок — дуга энергии (тихо → пик на 60 % → тихо) с гармоническим порядком соседей по анализам BPM/Camelot/энерго-секциям; план хранится на день в prefs, экран «На каждый день» с карточкой на Главной
 - ✅ Internet Archive online search + direct streaming playback, license link shown
