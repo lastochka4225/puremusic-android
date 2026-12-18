@@ -1,6 +1,13 @@
 package dev.puremusic.android.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
 
 import android.graphics.Color as AndroidColor
 import androidx.compose.animation.AnimatedContent
@@ -70,6 +77,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -120,6 +128,46 @@ fun NowPlayingDialog(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    // Свайп вниз сворачивает плеер: тянем экран, когда список в самом верху.
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 110.dp.toPx() }
+    val maxPullPx = with(density) { 220.dp.toPx() }
+    var pullDownPx by remember { mutableFloatStateOf(0f) }
+    val pullScope = rememberCoroutineScope()
+    val pullConnection = remember(listState) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                if (available.y > 0f && (atTop || pullDownPx > 0f)) {
+                    pullDownPx = (pullDownPx + available.y).coerceAtMost(maxPullPx)
+                    return Offset(0f, available.y)
+                }
+                if (available.y < 0f && pullDownPx > 0f) {
+                    pullDownPx = (pullDownPx + available.y).coerceAtLeast(0f)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pullDownPx <= 0f) return Velocity.Zero
+                val strongFling = kotlin.math.abs(available.y) > 1800f && pullDownPx > dismissThresholdPx * 0.35f
+                if (pullDownPx >= dismissThresholdPx || strongFling) {
+                    pullDownPx = 0f
+                    onDismiss()
+                } else {
+                    val start = pullDownPx
+                    pullScope.launch {
+                        val anim = Animatable(start)
+                        anim.animateTo(0f, tween(180)) { pullDownPx = value }
+                    }
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
     val fallbackScene = remember(player.mediaId, player.title) {
         sceneColorFor(player.mediaId ?: player.title.ifBlank { "PureMusic" })
     }
@@ -148,11 +196,16 @@ fun NowPlayingDialog(
 
     BackHandler(onBack = onDismiss)
     Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(sceneAnimated, Color(0xFF08080A))),
-        ),
+        Modifier.fillMaxSize()
+            .nestedScroll(pullConnection)
+            .background(
+                Brush.verticalGradient(listOf(sceneAnimated, Color(0xFF08080A))),
+            ),
     ) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                .graphicsLayer { translationY = pullDownPx },
+        ) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,

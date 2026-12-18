@@ -1,5 +1,9 @@
 package dev.puremusic.android.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
+
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -276,6 +280,23 @@ fun MiniPlayer(
     Column(
         Modifier.fillMaxWidth()
             .clickable(onClick = onOpen)
+            // Потянуть мини-плеер вверх — развернуть экран воспроизведения.
+            .pointerInput(onOpen) {
+                val threshold = 48.dp.toPx()
+                var upward = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { upward = 0f },
+                    onVerticalDrag = { change, dragAmount ->
+                        upward += -dragAmount
+                        change.consume()
+                    },
+                    onDragEnd = {
+                        if (upward >= threshold) onOpen()
+                        upward = 0f
+                    },
+                    onDragCancel = { upward = 0f },
+                )
+            }
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {

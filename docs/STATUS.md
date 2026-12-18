@@ -2,7 +2,7 @@
 
 Обозначения: ✅ реализовано и проверено · 🟡 частично · ⬜ запланировано.
 
-Срез: Android **0.1.29** (versionCode 30, `applicationId = "com.salt.music"`), 180 JVM-тестов. Обновлено 2026-12-18 после раундов 0.1.21–0.1.29 (стемы, блик волны, 120 Гц, статус-бар в плеере, импорт папки, проверка обновлений, экран плеера на всех разрешениях).
+Срез: Android **0.1.30** (versionCode 31, `applicationId = "com.salt.music"`), 180 JVM-тестов. Обновлено 2026-12-18 после раундов 0.1.21–0.1.30 (стемы, блик волны, 120 Гц, статус-бар в плеере, импорт папки, проверка обновлений, свайп вниз в плеере).
 
 ## 1. Library and files
 - ✅ SAF import of local audio + persistable URI permission
@@ -103,7 +103,7 @@
 ## 7. Platform integrations
 - ✅ Android notification + MediaSession (custom `PureMusicNotificationProvider`, channel `puremusic_playback`)
 - ✅ Update check on launch: GitHub latest release (anon API), at most once per 24 h; dialog with «Скачать» only when a newer version exists (`UpdateCheck`, `UpdateChecker`)
-- ✅ Now Playing is an in-window full-screen layer (not a separate dialog window): edge-to-edge with the scene gradient behind the status bar on every Android version, sits above the bottom navigation, BackHandler closes it; the layout uses the same design tokens on every screen size (scrollable, no compact shrinking — a shrunk cover/fonts variant was rejected by the user for breaking the shared design). Dialog card heights are capped to 90 % of screen height (style, mashup, wave mood)
+- ✅ Now Playing is an in-window full-screen layer (not a separate dialog window): edge-to-edge with the scene gradient behind the status bar on every Android version, sits above the bottom navigation, BackHandler closes it; swipe down (pull the screen down when the list is at the top) slides content with the finger and dismisses past 110 dp or on a strong fling; swipe up on the mini-player (≥ 48 dp) reopens Now Playing; the layout uses the same design tokens on every screen size (scrollable, no compact shrinking). Dialog card heights are capped to 90 % of screen height (style, mashup, wave mood)
 - ✅ 120 Hz-ready rendering: display's highest refresh rate requested via `preferredRefreshRate` (Android 11+) / highest-frequency display mode (older); custom animations advanced by `withFrameNanos` with state read only in draw/layer phase (no per-frame recomposition), glass backdrop re-recorded ≤ 60 Hz while UI draws at full rate, home card animation paused when covered by full-screen dialogs. Measured on vivo X200 Pro (mode 1440×3168@120): 8.3 ms vsync, Home animation ~117–121 fps with 1–2 % janky frames, Now Playing live cover ~120 fps, scrolling 120 Hz with ~7 % janky frames (mostly touch-input latency).
 - ✅ vivo OriginOS Origin Island support: built as `com.salt.music` (whitelisted package) — status-bar capsule, expanded island and Origin Player card driven by the standard MediaSession; Settings.Secure `MusicWidgetMix_MusicSource` switched to the app on this device
 - ✅ Monochrome launcher icon layer (Android 13+)
