@@ -1,5 +1,11 @@
 package dev.puremusic.android.ui
 
+import android.animation.ValueAnimator
+import android.content.Context
+import android.os.PowerManager
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,23 +31,44 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import dev.puremusic.android.data.AnalysisEntity
 import dev.puremusic.android.data.PlaybackProgressEntity
 import dev.puremusic.android.data.TrackEntity
+import dev.puremusic.android.domain.CoverMeterFrame
 import dev.puremusic.android.domain.DailyWaveEntry
 import dev.puremusic.android.domain.WaveMood
+import dev.puremusic.android.playback.LiveCoverSignal
 import dev.puremusic.android.playback.PlayerUiState
+import kotlinx.coroutines.delay
 import java.time.LocalDate
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 fun HomeScreen(
@@ -101,6 +128,7 @@ fun HomeScreen(
             WaveHeroCard(
                 hasTracks = tracks.isNotEmpty(),
                 subtitle = waveMood.summary(),
+                playing = player.isPlaying && !player.isBuffering,
                 onPlay = onPlayWave,
                 onTune = onOpenWaveSettings,
             )
@@ -208,7 +236,13 @@ fun HomeScreen(
 }
 
 @Composable
-private fun WaveHeroCard(hasTracks: Boolean, subtitle: String, onPlay: () -> Unit, onTune: () -> Unit) {
+private fun WaveHeroCard(
+    hasTracks: Boolean,
+    subtitle: String,
+    playing: Boolean,
+    onPlay: () -> Unit,
+    onTune: () -> Unit,
+) {
     Box(
         Modifier.fillMaxWidth().height(232.dp).clip(RoundedCornerShape(28.dp))
             .background(
@@ -225,6 +259,7 @@ private fun WaveHeroCard(hasTracks: Boolean, subtitle: String, onPlay: () -> Uni
                     RoundedCornerShape(120.dp),
                 ),
         )
+        WaveHeroSheen(playing = playing, modifier = Modifier.matchParentSize())
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -342,4 +377,135 @@ private fun todayLabel(): String {
         "июля", "августа", "сентября", "октября", "ноября", "декабря",
     )
     return "${date.dayOfMonth} ${months[date.monthValue - 1]}"
+}
+
+private fun reducedMotion(context: Context): Boolean {
+    if (!ValueAnimator.areAnimatorsEnabled()) return true
+    val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    return power?.isPowerSaveMode == true
+}
+
+/**
+ * Блик на фоне карточки «Моя волна»: мягкое золотое пятно и диагональная полоса света
+ * медленно плывут по кругу (плавный перелив). Когда музыка играет, движение становится
+ * быстрее и ярче, а сила свечения следует за басом/серединой/верхом через [LiveCoverSignal].
+ * При выключенной анимации или режиме экономии — статичный блик по центру.
+ */
+@Composable
+private fun WaveHeroSheen(playing: Boolean, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var foreground by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ ->
+            foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val active = playing && foreground
+    var levels by remember { mutableStateOf(CoverMeterFrame(0f, 0f, 0f, 0f)) }
+    var reduced by remember { mutableStateOf(reducedMotion(context)) }
+
+    DisposableEffect(active) {
+        if (active) LiveCoverSignal.retain()
+        onDispose { if (active) LiveCoverSignal.release() }
+    }
+    LaunchedEffect(active) {
+        if (!active) {
+            levels = CoverMeterFrame(0f, 0f, 0f, 0f)
+            return@LaunchedEffect
+        }
+        LiveCoverSignal.clear()
+        while (true) {
+            levels = LiveCoverSignal.current()
+            delay(33)
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            reduced = reducedMotion(context)
+            delay(1_000)
+        }
+    }
+    val energy by animateFloatAsState(
+        if (active) {
+            (levels.bass * 0.6f + levels.low * 0.15f + levels.mid * 0.15f + levels.high * 0.1f).coerceIn(0f, 1f)
+        } else {
+            0f
+        },
+        tween(if (reduced) 240 else 90),
+        label = "wave-sheen-energy",
+    )
+
+    var phase by remember { mutableFloatStateOf(0f) }
+    val speed = if (active) 0.10f + energy * 0.38f else 0.045f
+    val currentSpeed by rememberUpdatedState(speed)
+    LaunchedEffect(reduced, foreground) {
+        if (reduced || !foreground) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = ((now - last) / 1_000_000_000.0).coerceIn(0.0, 0.1)
+            last = now
+            phase = (phase + (dt * currentSpeed).toFloat()) % 1f
+        }
+    }
+
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val p = if (reduced) 0.58f else phase
+        val e = energy.coerceIn(0f, 1f)
+
+        // 1) Мягкое золотое пятно, плывущее по кругу.
+        val glowAlpha = if (active) 0.20f + e * 0.40f else 0.12f
+        val cx = w * (-0.15f + 1.3f * p)
+        val cy = h * (0.26f + 0.18f * sin((p + 0.2f) * 2f * PI.toFloat()))
+        val radius = w * (0.42f + 0.10f * e)
+        val center = Offset(cx, cy)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFFFFF3B0).copy(alpha = glowAlpha * 0.9f),
+                    Color(0xFFFFD60A).copy(alpha = glowAlpha * 0.45f),
+                    Color.Transparent,
+                ),
+                center = center,
+                radius = radius,
+            ),
+            radius = radius,
+            center = center,
+        )
+
+        // 2) Диагональная полоса-блик, идущая слева направо поверх фона.
+        val streakCenter = w * (-0.35f + 1.7f * p)
+        val halfWidth = w * (0.16f + 0.10f * e)
+        val streakAlpha = if (active) 0.16f + e * 0.42f else 0.10f
+        rotate(degrees = -28f, pivot = Offset(w / 2f, h / 2f)) {
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFFFFD60A).copy(alpha = streakAlpha * 0.45f),
+                        Color(0xFFFFF7D6).copy(alpha = streakAlpha),
+                        Color(0xFFFFD60A).copy(alpha = streakAlpha * 0.45f),
+                        Color.Transparent,
+                    ),
+                    start = Offset(streakCenter - halfWidth, 0f),
+                    end = Offset(streakCenter + halfWidth, 0f),
+                ),
+                topLeft = Offset(streakCenter - halfWidth, -h),
+                size = Size(halfWidth * 2f, h * 3f),
+            )
+        }
+
+        // 3) Тонкий пульсирующий ободок, когда звучит музыка.
+        if (active && e > 0.02f) {
+            drawRect(
+                color = Color(0xFFFFD60A).copy(alpha = 0.08f + e * 0.20f),
+                style = Stroke(width = 1.2.dp.toPx()),
+            )
+        }
+    }
 }
