@@ -41,7 +41,7 @@ Snapshot: Android **0.1.25** (versionCode 26, `applicationId = "com.salt.music"`
 - ✅ Internet Archive online search + direct streaming playback, license link shown
 - ✅ Jamendo search/streaming (user-supplied client_id)
 - ✅ SoundCloud search/streaming (user-supplied registered client_id; no key scraping)
-- ✅ Yandex Music search/streaming (user OAuth token; unofficial API; Plus needed for full tracks)
+- ✅ Yandex Music search/streaming (user OAuth token; unofficial API; Plus needed for full tracks) — a token can be obtained via https://ym-token.marshal.dev/
 - ✅ Dedicated «Яндекс Музыка» tab in Search (replaces the Internet Archive tab): with a token it loads «Мне нравится» first (`account/status` → `users/{uid}/likes/tracks` → `tracks?track-ids=…` in batches of 100, freshest first), 2+ typed characters switch the same tab to `/search?type=track` results; play resolves the stream via `download-info`, download saves to the library
 - ⬜ Bandcamp and YouTube/YouTube Music (no public audio/search API; anti-bot / unofficial InnerTube not ported)
 - 🟡 Unified online search: local + «Яндекс Музыка» + online catalog tabs; the Internet Archive UI tab was replaced (client code kept, no tab); direct-stream downloads implemented
