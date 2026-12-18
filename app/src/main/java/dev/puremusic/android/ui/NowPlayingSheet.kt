@@ -1,6 +1,8 @@
 package dev.puremusic.android.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
@@ -145,6 +147,10 @@ fun NowPlayingDialog(
     LaunchedEffect(Unit) {
         enterOffset.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
     }
+    // Свайп по обложке: влево — следующий трек, вправо — предыдущий.
+    val coverThresholdPx = with(density) { 56.dp.toPx() }
+    val coverSwipeScope = rememberCoroutineScope()
+    var coverSwipePx by remember { mutableFloatStateOf(0f) }
     fun applyPull(raw: Float) {
         rawPullPx = raw.coerceIn(0f, maxPullPx * 2.5f)
         // Сопротивление: чем сильнее тянем, тем меньше ход (плавно, без «жёсткого» края).
@@ -283,7 +289,49 @@ fun NowPlayingDialog(
                                         enter togetherWith exit
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth(0.90f).aspectRatio(1f),
+                                modifier = Modifier.fillMaxWidth(0.90f).aspectRatio(1f)
+                                    .graphicsLayer {
+                                        translationX = coverSwipePx
+                                        alpha = (
+                                            1f - (kotlin.math.abs(coverSwipePx) / (coverThresholdPx * 5f))
+                                                .coerceIn(0f, 0.5f)
+                                            )
+                                    }
+                                    .pointerInput(Unit) {
+                                        val threshold = 56.dp.toPx()
+                                        val limit = threshold * 3f
+                                        var drag = 0f
+                                        fun settle() {
+                                            val start = coverSwipePx
+                                            coverSwipeScope.launch {
+                                                val anim = Animatable(start)
+                                                anim.animateTo(
+                                                    0f,
+                                                    spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                                                ) { coverSwipePx = value }
+                                            }
+                                        }
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { drag = 0f },
+                                            onHorizontalDrag = { change, dragAmount ->
+                                                drag += dragAmount
+                                                coverSwipePx = drag.coerceIn(-limit, limit)
+                                                change.consume()
+                                            },
+                                            onDragEnd = {
+                                                val total = coverSwipePx
+                                                if (kotlin.math.abs(total) >= threshold) {
+                                                    if (total < 0f) onNext() else onPrevious()
+                                                }
+                                                settle()
+                                                drag = 0f
+                                            },
+                                            onDragCancel = {
+                                                settle()
+                                                drag = 0f
+                                            },
+                                        )
+                                    },
                                 contentAlignment = Alignment.Center,
                                 label = "coverTransition",
                             ) { key ->

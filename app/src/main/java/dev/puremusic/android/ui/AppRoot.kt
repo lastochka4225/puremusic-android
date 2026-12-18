@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -180,6 +181,17 @@ fun AppRoot(vm: AppViewModel) {
     val permissionScope = rememberCoroutineScope()
     // Потянуть мини-плеер вверх — экран воспроизведения плавно поднимается.
     val miniLift = remember { mutableFloatStateOf(0f) }
+    // Свайп влево/вправо по нижней панели — переключение трека.
+    val miniSwipe = remember { mutableFloatStateOf(0f) }
+    fun settleMiniSwipe() {
+        val start = miniSwipe.floatValue
+        permissionScope.launch {
+            val anim = Animatable(start)
+            anim.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) {
+                miniSwipe.floatValue = value
+            }
+        }
+    }
     fun settleMiniLift() {
         val start = miniLift.floatValue
         permissionScope.launch {
@@ -302,9 +314,35 @@ fun AppRoot(vm: AppViewModel) {
                             modifier = Modifier.fillMaxWidth()
                                 .graphicsLayer {
                                     translationY = -miniLift.floatValue
+                                    translationX = miniSwipe.floatValue
                                     val scale = 1f + miniLift.floatValue / 800f
                                     scaleX = scale
                                     scaleY = scale
+                                }
+                                .pointerInput(Unit) {
+                                    val threshold = 56.dp.toPx()
+                                    val limit = threshold * 2.5f
+                                    var dx = 0f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { dx = 0f },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            dx += dragAmount
+                                            miniSwipe.floatValue = dx.coerceIn(-limit, limit)
+                                            change.consume()
+                                        },
+                                        onDragEnd = {
+                                            val total = miniSwipe.floatValue
+                                            if (kotlin.math.abs(total) >= threshold) {
+                                                if (total < 0f) vm.skipNext() else vm.skipPrevious()
+                                            }
+                                            settleMiniSwipe()
+                                            dx = 0f
+                                        },
+                                        onDragCancel = {
+                                            settleMiniSwipe()
+                                            dx = 0f
+                                        },
+                                    )
                                 }
                                 .pointerInput(Unit) {
                                     val threshold = 48.dp.toPx()
