@@ -4,7 +4,7 @@ An open-source Android port of the PureMusic / Plastinka («Н.Музыка») m
 
 ## Current status
 
-The current APK is **0.1.21** (versionCode 22, `applicationId = "com.salt.music"`). It is a **local-first player** with on-device analysis, creative tools (styles, mashup editor, live covers) and optional online sources; 133 JVM unit tests cover the pure-Kotlin logic. It is a functional build, not yet full parity with the iOS project.
+The current APK is **0.1.24** (versionCode 25, `applicationId = "com.salt.music"`). It is a **local-first player** with on-device analysis, creative tools (styles, mashup editor, live covers) and optional online sources; 133 JVM unit tests cover the pure-Kotlin logic. It is a functional build, not yet full parity with the iOS project.
 
 Implemented:
 
@@ -66,6 +66,7 @@ Implemented:
 - Loudness normalization: Off / −14 dB / −11 dB modes in Settings; uses integrated LUFS (BS.1770) when available, falls back to analysed RMS; attenuation-only and recalculated per track via player volume
 - Track transitions with real overlap: PlaybackService runs a second ExoPlayer for the next track and fades the outgoing/incoming decks (Off / 2 / 4 / 6 / 8 s, default 4 s). The next track is preloaded 700 ms before the fade, fade progress is driven by the primary deck's remaining time, the switch back to the primary happens at 90% of the fade with a 260 ms handoff, and alignment adapts to a 15 ms tolerance. The fade length snaps to downbeats (when downbeat confidence ≥ 0.15) or beats of the analysed grid, clamped to 1.5–15 s. The secondary deck uses a cloned EQ/DSP processor; normalization gain is shared via VolumeCoordinator
 - Track-switch animation in Now Playing: the cover slides/fades in the queue direction (incoming 0.92→1, outgoing 0.96) and title/artist animate with it; the mini-player crossfades title/artist. An artwork decode cache (32 entries) plus preloading of the current/next/previous covers removes placeholder flicker on switch
+- 120 Hz-ready rendering: `MainActivity` asks the system for the display's highest refresh rate (`preferredRefreshRate` on Android 11+, best matching-resolution mode below). Every custom animation (wave card glow, live covers, vinyl spin, meter-driven pulses) is advanced from `withFrameNanos` and reads its animated state only in the draw/layer phase, so it renders on each vsync without recomposition. The glass backdrop layer is re-recorded at most every ~14 ms (≈60 Hz) while the UI itself draws at full rate, and the home card animation pauses while full-screen dialogs/player cover it. Measured on vivo X200 Pro: UI thread renders at 120 Hz (8.3 ms vsync), animated Home ≈ 117–121 fps with ~1–2 % janky frames, Now Playing live cover ≈ 120 fps.
 - Play/pause icon follows `playWhenReady`, so the button does not blink while a track is buffering
 - Analysis includes integrated LUFS (K-weighting, 400 ms blocks, −70/−10 LU gating) and an approximate 4× linear-oversampled true peak, stored in Room v9 and shown in the analysis dialog
 - JSON backup export/import for library metadata, favorites, play counts and playlists (SAF file picker)

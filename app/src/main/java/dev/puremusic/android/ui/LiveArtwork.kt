@@ -3,8 +3,6 @@ package dev.puremusic.android.ui
 import android.animation.ValueAnimator
 import android.content.Context
 import android.os.PowerManager
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -27,8 +25,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import dev.puremusic.android.domain.CoverMeterFrame
 import dev.puremusic.android.playback.LiveCoverSignal
 import dev.puremusic.android.playback.PlayerUiState
-import kotlinx.coroutines.delay
+import androidx.compose.runtime.withFrameNanos
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -162,58 +161,89 @@ fun LiveArtwork(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    var levels by remember(player.mediaId) { mutableStateOf(CoverMeterFrame(0f, 0f, 0f, 0f)) }
-    val history = remember(player.mediaId) { mutableStateListOf<Float>() }
-    var reduced by remember { mutableStateOf(!ValueAnimator.areAnimatorsEnabled()) }
+    var reduced by remember { mutableStateOf(animationsDisabled(context)) }
     val active = foreground && player.isPlaying && !player.isBuffering && style != CoverStyle.OFF
     DisposableEffect(active) {
         if (active) LiveCoverSignal.retain()
         onDispose { if (active) LiveCoverSignal.release() }
     }
-    LaunchedEffect(active, player.mediaId, style) {
-        levels = CoverMeterFrame(0f, 0f, 0f, 0f)
-        if (active) {
-            LiveCoverSignal.clear()
-            while (true) {
-                reduced = !ValueAnimator.areAnimatorsEnabled() ||
-                    (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
-                levels = LiveCoverSignal.current()
-                history.add(levels.bass)
-                if (history.size > 60) history.removeAt(0)
-                delay(if (reduced) 100 else 33)
+
+    // Всё, что меняется каждый кадр, читается только в draw-фазе (Canvas / graphicsLayer),
+    // поэтому анимация идёт на каждой частоте обновления экрана без рекомпозиций.
+    val levelsState = remember(player.mediaId) { mutableStateOf(CoverMeterFrame(0f, 0f, 0f, 0f)) }
+    val energyState = remember(player.mediaId) { mutableFloatStateOf(0f) }
+    val angleState = remember(player.mediaId) { mutableFloatStateOf(0f) }
+    val wave = remember(player.mediaId) { FloatArray(WAVE_SAMPLES) }
+    // [head, count] кольцевого буфера формы волны (~2 c на 120 Гц).
+    val waveState = remember(player.mediaId) { intArrayOf(0, 0) }
+    val waveTick = remember(player.mediaId) { mutableIntStateOf(0) }
+    val currentPlayer by rememberUpdatedState(player)
+
+    LaunchedEffect(active, player.mediaId, style, foreground, reduced) {
+        if (!foreground || reduced) {
+            energyState.floatValue = 0f
+            angleState.floatValue = 0f
+            return@LaunchedEffect
+        }
+        if (active) LiveCoverSignal.clear()
+        var energy = energyState.floatValue
+        var frame = 0
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = ((now - last) / 1_000_000_000.0).coerceIn(0.0, 0.1)
+            last = now
+            if (frame++ % 20 == 0) {
+                val r = animationsDisabled(context)
+                if (r != reduced) reduced = r
             }
+            if (active) {
+                val lv = LiveCoverSignal.current()
+                levelsState.value = lv
+                val k = (1.0 - exp(-dt / ENERGY_TAU)).toFloat()
+                energy += (lv.bass * intensity - energy) * k
+                if (style == CoverStyle.WAVE) {
+                    val head = waveState[0]
+                    val count = waveState[1]
+                    val slot = (head + count) % WAVE_SAMPLES
+                    wave[slot] = lv.bass
+                    if (count < WAVE_SAMPLES) {
+                        waveState[1] = count + 1
+                    } else {
+                        waveState[0] = (head + 1) % WAVE_SAMPLES
+                    }
+                    waveTick.intValue++
+                }
+            } else {
+                val k = (1.0 - exp(-dt / ENERGY_TAU)).toFloat()
+                energy += (0f - energy) * k
+                if (energy < 0.0008f) energy = 0f
+            }
+            if (style == CoverStyle.VINYL) {
+                val p = currentPlayer
+                val position = p.positionMs + if (p.isPlaying) {
+                    ((android.os.SystemClock.elapsedRealtime() - p.positionSampledAtMs) * p.playbackSpeed).toLong()
+                } else 0L
+                angleState.floatValue = ((position % 1800) / 1800f * 360)
+            } else if (angleState.floatValue != 0f) {
+                angleState.floatValue = 0f
+            }
+            energyState.floatValue = energy
+            if (!active && energy == 0f) break
         }
     }
-    val energy by animateFloatAsState(
-        if (active) levels.bass * intensity else 0f,
-        tween(if (reduced) 200 else 70),
-        label = "bass",
-    )
-    val actual = if (style == CoverStyle.AUTO) {
-        if (levels.bass > 0.75f) CoverStyle.BEAT else CoverStyle.BREATHE
-    } else style
-    val scale = if (reduced || actual == CoverStyle.OFF || actual == CoverStyle.VINYL) 1f else when (actual) {
-        CoverStyle.BEAT -> 1f + energy * energy * 0.09f
-        CoverStyle.BREATHE, CoverStyle.AUTO -> 1f + energy * 0.055f
-        else -> 1f + energy * 0.018f
-    }
-    // Smooth position-derived rotation from an interpolated timeline, frozen on pause.
-    val currentPlayer by rememberUpdatedState(player)
-    var angle by remember(player.mediaId) { mutableFloatStateOf(0f) }
-    LaunchedEffect(player.mediaId, style, active, reduced) {
-        if (style == CoverStyle.VINYL && foreground) while (true) {
-            val p = currentPlayer
-            val position = p.positionMs + if (p.isPlaying) {
-                ((android.os.SystemClock.elapsedRealtime() - p.positionSampledAtMs) * p.playbackSpeed).toLong()
-            } else 0L
-            angle = if (!reduced) ((position % 1800) / 1800f * 360) else 0f
-            delay(33)
-        } else angle = 0f
-    }
+
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val center = center
             val radius = size.minDimension * 0.46f
+            val energy = energyState.floatValue
+            val levels = levelsState.value
+            val actual = if (style == CoverStyle.AUTO) {
+                if (levels.bass > 0.75f) CoverStyle.BEAT else CoverStyle.BREATHE
+            } else {
+                style
+            }
             if (style != CoverStyle.OFF && energy > 0.001f) {
                 repeat(5) { ring ->
                     drawCircle(
@@ -262,9 +292,20 @@ fun LiveArtwork(
         Artwork(
             player.artworkPath,
             Modifier.fillMaxSize(0.88f).graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                rotationZ = angle
+                val actual = if (style == CoverStyle.AUTO) {
+                    if (levelsState.value.bass > 0.75f) CoverStyle.BEAT else CoverStyle.BREATHE
+                } else {
+                    style
+                }
+                val e = energyState.floatValue
+                val s = if (reduced || actual == CoverStyle.OFF || actual == CoverStyle.VINYL) 1f else when (actual) {
+                    CoverStyle.BEAT -> 1f + e * e * 0.09f
+                    CoverStyle.BREATHE, CoverStyle.AUTO -> 1f + e * 0.055f
+                    else -> 1f + e * 0.018f
+                }
+                scaleX = s
+                scaleY = s
+                rotationZ = angleState.floatValue
             },
             cornerRadius = if (style == CoverStyle.VINYL) 1000.dp else 28.dp,
             iconSize = 88.dp,
@@ -281,10 +322,14 @@ fun LiveArtwork(
             drawCircle(Color.Black, size.minDimension * 0.035f)
         }
         if (style == CoverStyle.WAVE && !reduced) Canvas(Modifier.fillMaxSize()) {
-            if (history.size > 1) {
+            waveTick.intValue
+            val head = waveState[0]
+            val count = waveState[1]
+            if (count > 1) {
                 val path = Path()
-                history.forEachIndexed { i, value ->
-                    val x = size.width * i / (history.size - 1)
+                for (i in 0 until count) {
+                    val value = wave[(head + i) % WAVE_SAMPLES]
+                    val x = size.width * i / (count - 1)
                     val y = size.height * 0.95f - value * intensity * 32.dp.toPx()
                     if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
@@ -293,3 +338,10 @@ fun LiveArtwork(
         }
     }
 }
+
+private const val WAVE_SAMPLES = 240
+private const val ENERGY_TAU = 0.07
+
+private fun animationsDisabled(context: Context): Boolean =
+    !ValueAnimator.areAnimatorsEnabled() ||
+        (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true

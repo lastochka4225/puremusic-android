@@ -3,8 +3,6 @@ package dev.puremusic.android.ui
 import android.animation.ValueAnimator
 import android.content.Context
 import android.os.PowerManager
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,7 +35,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -64,10 +61,10 @@ import dev.puremusic.android.domain.DailyWaveEntry
 import dev.puremusic.android.domain.WaveMood
 import dev.puremusic.android.playback.LiveCoverSignal
 import dev.puremusic.android.playback.PlayerUiState
-import kotlinx.coroutines.delay
 import java.time.LocalDate
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 
 @Composable
@@ -92,6 +89,7 @@ fun HomeScreen(
     onOpenLibrary: () -> Unit,
     waveMood: WaveMood = WaveMood(),
     onOpenWaveSettings: () -> Unit,
+    waveAnimationsEnabled: Boolean = true,
 ) {
     val liked = remember(tracks) { tracks.filter { it.liked } }
     val recent = remember(tracks) { tracks.sortedByDescending { it.addedAt } }
@@ -129,6 +127,7 @@ fun HomeScreen(
                 hasTracks = tracks.isNotEmpty(),
                 subtitle = waveMood.summary(),
                 playing = player.isPlaying && !player.isBuffering,
+                visible = waveAnimationsEnabled,
                 onPlay = onPlayWave,
                 onTune = onOpenWaveSettings,
             )
@@ -240,6 +239,7 @@ private fun WaveHeroCard(
     hasTracks: Boolean,
     subtitle: String,
     playing: Boolean,
+    visible: Boolean,
     onPlay: () -> Unit,
     onTune: () -> Unit,
 ) {
@@ -259,7 +259,7 @@ private fun WaveHeroCard(
                     RoundedCornerShape(120.dp),
                 ),
         )
-        WaveHeroSheen(playing = playing, modifier = Modifier.matchParentSize())
+        WaveHeroSheen(playing = playing, visible = visible, modifier = Modifier.matchParentSize())
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -392,7 +392,7 @@ private fun reducedMotion(context: Context): Boolean {
  * [LiveCoverSignal]. При выключенной анимации или режиме экономии — статичный круглый блик.
  */
 @Composable
-private fun WaveHeroSheen(playing: Boolean, modifier: Modifier = Modifier) {
+private fun WaveHeroSheen(playing: Boolean, visible: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var foreground by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
@@ -404,59 +404,58 @@ private fun WaveHeroSheen(playing: Boolean, modifier: Modifier = Modifier) {
         onDispose { lifecycle.removeObserver(observer) }
     }
     val active = playing && foreground
-    var levels by remember { mutableStateOf(CoverMeterFrame(0f, 0f, 0f, 0f)) }
     var reduced by remember { mutableStateOf(reducedMotion(context)) }
+
+    // Значения анимации читаются только в фазе рисования — рекомпозиций на каждом кадре нет.
+    val phaseState = remember { mutableFloatStateOf(0f) }
+    val energyState = remember { mutableFloatStateOf(0f) }
 
     DisposableEffect(active) {
         if (active) LiveCoverSignal.retain()
         onDispose { if (active) LiveCoverSignal.release() }
     }
-    LaunchedEffect(active) {
-        if (!active) {
-            levels = CoverMeterFrame(0f, 0f, 0f, 0f)
+    LaunchedEffect(active, reduced, foreground, visible) {
+        if (!foreground || !visible) return@LaunchedEffect
+        if (reduced) {
+            energyState.floatValue = 0f
+            phaseState.floatValue = 0.42f
             return@LaunchedEffect
         }
-        LiveCoverSignal.clear()
-        while (true) {
-            levels = LiveCoverSignal.current()
-            delay(33)
-        }
-    }
-    LaunchedEffect(Unit) {
-        while (true) {
-            reduced = reducedMotion(context)
-            delay(1_000)
-        }
-    }
-    val energy by animateFloatAsState(
-        if (active) {
-            (levels.bass * 0.6f + levels.low * 0.15f + levels.mid * 0.15f + levels.high * 0.1f).coerceIn(0f, 1f)
-        } else {
-            0f
-        },
-        tween(if (reduced) 240 else 90),
-        label = "wave-sheen-energy",
-    )
-
-    var phase by remember { mutableFloatStateOf(0f) }
-    val speed = if (active) 0.10f + energy * 0.38f else 0.045f
-    val currentSpeed by rememberUpdatedState(speed)
-    LaunchedEffect(reduced, foreground) {
-        if (reduced || !foreground) return@LaunchedEffect
+        if (active) LiveCoverSignal.clear()
+        var energy = 0f
+        var phase = phaseState.floatValue
+        if (phase == 0.42f) phase = 0f
+        var frame = 0
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
             val dt = ((now - last) / 1_000_000_000.0).coerceIn(0.0, 0.1)
             last = now
-            phase = (phase + (dt * currentSpeed).toFloat()) % 1f
+            if (frame++ % 30 == 0) {
+                val r = reducedMotion(context)
+                if (r != reduced) reduced = r
+            }
+            val target = if (active) {
+                val lv = LiveCoverSignal.current()
+                (lv.bass * 0.6f + lv.low * 0.15f + lv.mid * 0.15f + lv.high * 0.1f).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val k = (1.0 - exp(-dt / 0.09)).toFloat()
+            energy += (target - energy) * k
+            if (!active && energy < 0.0008f) energy = 0f
+            val speed = if (active) 0.10f + energy * 0.38f else 0.045f
+            phase = (phase + (dt * speed).toFloat()) % 1f
+            energyState.floatValue = energy
+            phaseState.floatValue = phase
         }
     }
 
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val p = if (reduced) 0.42f else phase
-        val e = energy.coerceIn(0f, 1f)
+        val p = if (reduced) 0.42f else phaseState.floatValue
+        val e = energyState.floatValue.coerceIn(0f, 1f)
         val t = p * 2f * PI.toFloat()
 
         // Большой круглый блик: медленно гуляет по карточке и плавно «дышит».

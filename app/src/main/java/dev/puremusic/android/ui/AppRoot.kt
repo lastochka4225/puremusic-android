@@ -159,6 +159,7 @@ fun AppRoot(vm: AppViewModel) {
     var trackForPlaylist by remember { mutableStateOf<TrackEntity?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val contentLayer = rememberGraphicsLayer()
+    val lastBackdropRecordNs = remember { LongArray(1) }
     var sourcePosition by remember { mutableStateOf(Offset.Zero) }
     val appContext = LocalContext.current
     val permissionScope = rememberCoroutineScope()
@@ -319,8 +320,19 @@ fun AppRoot(vm: AppViewModel) {
                 Modifier.fillMaxSize()
                     .onGloballyPositioned { sourcePosition = it.positionInWindow() }
                     .drawWithContent {
-                        contentLayer.record { this@drawWithContent.drawContent() }
-                        drawLayer(contentLayer)
+                        // Стеклянные панели (навигация, мини-плеер) читают размытый фон из
+                        // contentLayer. Перезаписываем слой не чаще ~60 Гц: на 120 Гц каждый второй
+                        // кадр рисует контент напрямую, а размытие берёт предыдущий кадр (разница
+                        // в 8 мс под блюром незаметна) — это вдвое дешевле для UI и GPU.
+                        val now = System.nanoTime()
+                        val lastRecord = lastBackdropRecordNs[0]
+                        if (lastRecord == 0L || now - lastRecord >= BACKDROP_RECORD_INTERVAL_NS) {
+                            lastBackdropRecordNs[0] = now
+                            contentLayer.record { this@drawWithContent.drawContent() }
+                            drawLayer(contentLayer)
+                        } else {
+                            drawContent()
+                        }
                     },
             ) {
             AnimatedContent(
@@ -352,6 +364,11 @@ fun AppRoot(vm: AppViewModel) {
                 onOpenLibrary = { tab = 2 },
                 waveMood = waveMood,
                 onOpenWaveSettings = { showWaveMood = true },
+                // Когда экран закрыт полноэкранным диалогом/плеером, блик на карточке не
+                // анимируем: скрытый экран не должен рендерить 120 кадров/с впустую.
+                waveAnimationsEnabled = !showNowPlaying && !showDaily && !showEqualizer &&
+                    !showLyrics && !showWaveMood && !showTasteCalibration &&
+                    styleTrack == null && mashupTrackA == null && trackForPlaylist == null,
             )
             1 -> SearchScreen(
                 padding = screenPadding,
@@ -633,3 +650,5 @@ fun AppRoot(vm: AppViewModel) {
         )
     }
 }
+
+private const val BACKDROP_RECORD_INTERVAL_NS = 14_000_000L
