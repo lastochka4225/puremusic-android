@@ -12,7 +12,7 @@
 - ✅ Title/artist/album/duration/size metadata, filename parsing
 - ✅ Embedded cover extraction and cached downsample display (LruCache of decoded bitmaps + neighbour preload)
 - ✅ Auto cover loading from Deezer/iTunes with strict matching, background worker and manual batch fetch
-- ✅ Bulk selection in «Моё»: «Выбрать» turns on checkboxes (with «Все»/«Снять»/«Отмена»), then mass actions: «В очередь», «В плейлист» (pick from dialog), «В избранное»/«Из избранного», «Удалить» with confirmation (imported copies, analysis and progress rows removed together). Repository: `setLiked`, `addToPlaylistMany`, `deleteTracks`; pure selection helpers in `TrackSelection` (`TrackSelectionTest`)
+- ✅ Bulk selection in «Моё» (all/liked/podcasts lists, album & artist detail, playlist detail): «Выбрать» turns on checkboxes (with «Все»/«Снять»/«Отмена»), then mass actions: «В очередь», «В плейлист» (pick from dialog), «В избранное»/«Из избранного», «Удалить» (in a playlist — «Убрать из плейлиста») with confirmation; imported copies, analysis and progress rows removed together. Repository: `setLiked`, `addToPlaylistMany`, `deleteTracks`; pure selection helpers in `TrackSelection` (`TrackSelectionTest`)
 - ✅ Favorites, filtering, sorting, metadata editing, library deletion
 - ✅ Album and artist grouping with detail screens (case-insensitive grouping, play all, queue/like/playlist actions); groups by the primary artist (first credit before comma/feat/&), so featured artists («MACAN, Jakone») no longer split one album into several groups; downloaded Yandex albums store the album artist on every track
 - ✅ Adaptive launcher icon (vinyl + music note), monochrome layer for Android 13+

@@ -129,6 +129,11 @@ fun LibraryScreen(
             onAddToPlaylist = { trackForPlaylist = it },
             onPlayNext = vm::playNext,
             onAddToQueue = vm::addToQueue,
+            playlists = playlists,
+            onBulkAddToQueue = vm::addTracksToQueue,
+            onBulkAddToPlaylist = vm::addTracksToPlaylist,
+            onBulkSetLiked = vm::setTracksLiked,
+            onBulkDelete = vm::deleteTracks,
         )
     } else if (selectedPlaylist != null) {
         PlaylistDetail(
@@ -145,6 +150,10 @@ fun LibraryScreen(
             onAddToQueue = vm::addToQueue,
             onRemove = { track -> vm.removeFromPlaylist(selectedPlaylist.id, track) },
             onDelete = { playlistToDelete = selectedPlaylist },
+            playlists = playlists,
+            onBulkAddToQueue = vm::addTracksToQueue,
+            onBulkAddToPlaylist = vm::addTracksToPlaylist,
+            onBulkSetLiked = vm::setTracksLiked,
         )
     } else {
         LibraryRoot(
@@ -272,8 +281,6 @@ private fun LibraryRoot(
     var newPlaylistName by rememberSaveable { mutableStateOf("") }
     var selectionMode by rememberSaveable { mutableStateOf(false) }
     var selectedUris by remember { mutableStateOf(setOf<String>()) }
-    var bulkPlaylistTracks by remember { mutableStateOf<List<TrackEntity>?>(null) }
-    var bulkDeleteTracks by remember { mutableStateOf<List<TrackEntity>?>(null) }
     fun finishSelection() {
         selectionMode = false
         selectedUris = emptySet()
@@ -464,61 +471,25 @@ private fun LibraryRoot(
                 }
             }
             if (shown.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (selectionMode) {
-                        Text(
-                            "Выбрано: ${shown.count { it.uri in selectedUris }}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = {
-                            selectedUris = TrackSelection.toggleAll(selectedUris, shown.map { it.uri })
-                        }) {
-                            Text(if (shown.all { it.uri in selectedUris }) "Снять" else "Все")
-                        }
-                        TextButton(onClick = { finishSelection() }) { Text("Отмена") }
-                    } else {
-                        Box(Modifier.weight(1f))
-                        TextButton(onClick = { selectionMode = true }) { Text("Выбрать") }
-                    }
-                }
-                if (selectionMode) {
-                    val selectedTracks = shown.filter { it.uri in selectedUris }
-                    val allSelectedLiked = TrackSelection.allLiked(selectedTracks, selectedUris)
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { onBulkAddToQueue(selectedTracks); finishSelection() },
-                                enabled = selectedTracks.isNotEmpty(),
-                                modifier = Modifier.weight(1f),
-                            ) { Text("В очередь", maxLines = 1) }
-                            OutlinedButton(
-                                onClick = { bulkPlaylistTracks = selectedTracks },
-                                enabled = selectedTracks.isNotEmpty(),
-                                modifier = Modifier.weight(1f),
-                            ) { Text("В плейлист", maxLines = 1) }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { onBulkSetLiked(selectedTracks, !allSelectedLiked); finishSelection() },
-                                enabled = selectedTracks.isNotEmpty(),
-                                modifier = Modifier.weight(1f),
-                            ) { Text(if (allSelectedLiked) "Из избранного" else "В избранное", maxLines = 1) }
-                            OutlinedButton(
-                                onClick = { bulkDeleteTracks = selectedTracks },
-                                enabled = selectedTracks.isNotEmpty(),
-                                modifier = Modifier.weight(1f),
-                            ) { Text("Удалить", color = Color(0xFFFF453A), maxLines = 1) }
-                        }
-                    }
-                }
+                BulkSelectionControls(
+                    selectionMode = selectionMode,
+                    selectedUris = selectedUris,
+                    shownTracks = shown,
+                    playlists = playlists,
+                    destructiveLabel = "Удалить",
+                    destructiveConfirmTitle = "Удалить из библиотеки?",
+                    destructiveConfirmText = { count -> "Будет удалено треков: $count. Импортированные копии файлов также удаляются." },
+                    destructiveConfirmLabel = "Удалить",
+                    onSelectionModeChange = { enabled ->
+                        selectionMode = enabled
+                        if (!enabled) selectedUris = emptySet()
+                    },
+                    onSelectionChange = { selectedUris = it },
+                    onBulkAddToQueue = onBulkAddToQueue,
+                    onBulkAddToPlaylist = onBulkAddToPlaylist,
+                    onBulkSetLiked = onBulkSetLiked,
+                    onBulkDestructive = onBulkDelete,
+                )
             }
             if (shown.isEmpty()) {
                 EmptyState(
@@ -566,48 +537,6 @@ private fun LibraryRoot(
                             onToggleSelect = { selectedUris = TrackSelection.toggle(selectedUris, track.uri) },
                         )
                     }
-                }
-                bulkPlaylistTracks?.let { picks ->
-                    AlertDialog(
-                        onDismissRequest = { bulkPlaylistTracks = null },
-                        title = { Text("В плейлист (${picks.size})") },
-                        text = {
-                            if (playlists.isEmpty()) {
-                                Text("Плейлистов пока нет — создайте его во вкладке «Плейлисты».")
-                            } else {
-                                Column {
-                                    playlists.forEach { playlist ->
-                                        TextButton(
-                                            onClick = {
-                                                onBulkAddToPlaylist(playlist.id, picks)
-                                                bulkPlaylistTracks = null
-                                                finishSelection()
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Text(playlist.name, modifier = Modifier.fillMaxWidth())
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(onClick = { bulkPlaylistTracks = null }) { Text("Закрыть") }
-                        },
-                    )
-                }
-                bulkDeleteTracks?.let { toDelete ->
-                    ConfirmDialog(
-                        title = "Удалить из библиотеки?",
-                        text = "Будет удалено треков: ${toDelete.size}. Импортированные копии файлов также удаляются.",
-                        confirmLabel = "Удалить",
-                        onConfirm = {
-                            onBulkDelete(toDelete)
-                            bulkDeleteTracks = null
-                            finishSelection()
-                        },
-                        onDismiss = { bulkDeleteTracks = null },
-                    )
                 }
             }
         }
@@ -679,7 +608,19 @@ private fun GroupDetail(
     onAddToPlaylist: (TrackEntity) -> Unit,
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
+    playlists: List<PlaylistEntity>,
+    onBulkAddToQueue: (List<TrackEntity>) -> Unit,
+    onBulkAddToPlaylist: (Long, List<TrackEntity>) -> Unit,
+    onBulkSetLiked: (List<TrackEntity>, Boolean) -> Unit,
+    onBulkDelete: (List<TrackEntity>) -> Unit,
 ) {
+    var selectionMode by rememberSaveable { mutableStateOf(false) }
+    var selectedUris by remember { mutableStateOf(setOf<String>()) }
+    fun finishSelection() {
+        selectionMode = false
+        selectedUris = emptySet()
+    }
+    LaunchedEffect(group.key) { finishSelection() }
     Column(Modifier.fillMaxSize().padding(padding)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
@@ -715,6 +656,27 @@ private fun GroupDetail(
             )
             Button(onClick = onPlayAll, enabled = group.tracks.isNotEmpty()) { Text("Слушать всё") }
         }
+        if (group.tracks.isNotEmpty()) {
+            BulkSelectionControls(
+                selectionMode = selectionMode,
+                selectedUris = selectedUris,
+                shownTracks = group.tracks,
+                playlists = playlists,
+                destructiveLabel = "Удалить",
+                destructiveConfirmTitle = "Удалить из библиотеки?",
+                destructiveConfirmText = { count -> "Будет удалено треков: $count. Импортированные копии файлов также удаляются." },
+                destructiveConfirmLabel = "Удалить",
+                onSelectionModeChange = { enabled ->
+                    selectionMode = enabled
+                    if (!enabled) selectedUris = emptySet()
+                },
+                onSelectionChange = { selectedUris = it },
+                onBulkAddToQueue = onBulkAddToQueue,
+                onBulkAddToPlaylist = onBulkAddToPlaylist,
+                onBulkSetLiked = onBulkSetLiked,
+                onBulkDestructive = onBulkDelete,
+            )
+        }
         if (group.tracks.isEmpty()) {
             EmptyState("Нет треков", "В этой группе пока нет композиций.")
         } else {
@@ -733,6 +695,9 @@ private fun GroupDetail(
                         onAddToPlaylist = { onAddToPlaylist(track) },
                         onPlayNext = { onPlayNext(track) },
                         onAddToQueue = { onAddToQueue(track) },
+                        selectionMode = selectionMode,
+                        selected = track.uri in selectedUris,
+                        onToggleSelect = { selectedUris = TrackSelection.toggle(selectedUris, track.uri) },
                     )
                 }
             }
@@ -766,7 +731,18 @@ private fun PlaylistDetail(
     onAddToQueue: (TrackEntity) -> Unit,
     onRemove: (TrackEntity) -> Unit,
     onDelete: () -> Unit,
+    playlists: List<PlaylistEntity>,
+    onBulkAddToQueue: (List<TrackEntity>) -> Unit,
+    onBulkAddToPlaylist: (Long, List<TrackEntity>) -> Unit,
+    onBulkSetLiked: (List<TrackEntity>, Boolean) -> Unit,
 ) {
+    var selectionMode by rememberSaveable { mutableStateOf(false) }
+    var selectedUris by remember { mutableStateOf(setOf<String>()) }
+    fun finishSelection() {
+        selectionMode = false
+        selectedUris = emptySet()
+    }
+    LaunchedEffect(playlist.id) { finishSelection() }
     Column(Modifier.fillMaxSize().padding(padding)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
@@ -795,6 +771,27 @@ private fun PlaylistDetail(
             )
             Button(onClick = onPlayAll, enabled = tracks.isNotEmpty()) { Text("Слушать плейлист") }
         }
+        if (tracks.isNotEmpty()) {
+            BulkSelectionControls(
+                selectionMode = selectionMode,
+                selectedUris = selectedUris,
+                shownTracks = tracks,
+                playlists = playlists,
+                destructiveLabel = "Убрать",
+                destructiveConfirmTitle = "Убрать из плейлиста?",
+                destructiveConfirmText = { count -> "Будет убрано треков: $count. Треки останутся в библиотеке." },
+                destructiveConfirmLabel = "Убрать",
+                onSelectionModeChange = { enabled ->
+                    selectionMode = enabled
+                    if (!enabled) selectedUris = emptySet()
+                },
+                onSelectionChange = { selectedUris = it },
+                onBulkAddToQueue = onBulkAddToQueue,
+                onBulkAddToPlaylist = onBulkAddToPlaylist,
+                onBulkSetLiked = onBulkSetLiked,
+                onBulkDestructive = { items -> items.forEach { onRemove(it) } },
+            )
+        }
         if (tracks.isEmpty()) {
             EmptyState("Плейлист пуст", "Добавьте треки из библиотеки через меню «⋯» → «В плейлист».")
         } else {
@@ -813,9 +810,134 @@ private fun PlaylistDetail(
                         onPlayNext = { onPlayNext(track) },
                         onAddToQueue = { onAddToQueue(track) },
                         onRemove = { onRemove(track) },
+                        selectionMode = selectionMode,
+                        selected = track.uri in selectedUris,
+                        onToggleSelect = { selectedUris = TrackSelection.toggle(selectedUris, track.uri) },
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BulkSelectionControls(
+    selectionMode: Boolean,
+    selectedUris: Set<String>,
+    shownTracks: List<TrackEntity>,
+    playlists: List<PlaylistEntity>,
+    destructiveLabel: String,
+    destructiveConfirmTitle: String,
+    destructiveConfirmText: (Int) -> String,
+    destructiveConfirmLabel: String,
+    onSelectionModeChange: (Boolean) -> Unit,
+    onSelectionChange: (Set<String>) -> Unit,
+    onBulkAddToQueue: (List<TrackEntity>) -> Unit,
+    onBulkAddToPlaylist: (Long, List<TrackEntity>) -> Unit,
+    onBulkSetLiked: (List<TrackEntity>, Boolean) -> Unit,
+    onBulkDestructive: (List<TrackEntity>) -> Unit,
+) {
+    var playlistPicker by remember { mutableStateOf<List<TrackEntity>?>(null) }
+    var destructiveConfirm by remember { mutableStateOf<List<TrackEntity>?>(null) }
+    val selectedTracks = shownTracks.filter { it.uri in selectedUris }
+    val allSelectedLiked = TrackSelection.allLiked(selectedTracks, selectedUris)
+    fun finish() {
+        onSelectionModeChange(false)
+        onSelectionChange(emptySet())
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selectionMode) {
+            Text(
+                "Выбрано: ${selectedTracks.size}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = {
+                onSelectionChange(TrackSelection.toggleAll(selectedUris, shownTracks.map { it.uri }))
+            }) {
+                Text(if (shownTracks.isNotEmpty() && shownTracks.all { it.uri in selectedUris }) "Снять" else "Все")
+            }
+            TextButton(onClick = { finish() }) { Text("Отмена") }
+        } else {
+            Box(Modifier.weight(1f))
+            TextButton(onClick = { onSelectionModeChange(true) }) { Text("Выбрать") }
+        }
+    }
+    if (selectionMode) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { onBulkAddToQueue(selectedTracks); finish() },
+                    enabled = selectedTracks.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                ) { Text("В очередь", maxLines = 1) }
+                OutlinedButton(
+                    onClick = { playlistPicker = selectedTracks },
+                    enabled = selectedTracks.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                ) { Text("В плейлист", maxLines = 1) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { onBulkSetLiked(selectedTracks, !allSelectedLiked); finish() },
+                    enabled = selectedTracks.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                ) { Text(if (allSelectedLiked) "Из избранного" else "В избранное", maxLines = 1) }
+                OutlinedButton(
+                    onClick = { destructiveConfirm = selectedTracks },
+                    enabled = selectedTracks.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                ) { Text(destructiveLabel, color = Color(0xFFFF453A), maxLines = 1) }
+            }
+        }
+    }
+    playlistPicker?.let { picks ->
+        AlertDialog(
+            onDismissRequest = { playlistPicker = null },
+            title = { Text("В плейлист (${picks.size})") },
+            text = {
+                if (playlists.isEmpty()) {
+                    Text("Плейлистов пока нет — создайте его во вкладке «Плейлисты».")
+                } else {
+                    Column {
+                        playlists.forEach { playlist ->
+                            TextButton(
+                                onClick = {
+                                    onBulkAddToPlaylist(playlist.id, picks)
+                                    playlistPicker = null
+                                    finish()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(playlist.name, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { playlistPicker = null }) { Text("Закрыть") }
+            },
+        )
+    }
+    destructiveConfirm?.let { toHandle ->
+        ConfirmDialog(
+            title = destructiveConfirmTitle,
+            text = destructiveConfirmText(toHandle.size),
+            confirmLabel = destructiveConfirmLabel,
+            onConfirm = {
+                onBulkDestructive(toHandle)
+                destructiveConfirm = null
+                finish()
+            },
+            onDismiss = { destructiveConfirm = null },
+        )
     }
 }
