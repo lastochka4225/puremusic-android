@@ -142,6 +142,9 @@ interface TrackDao {
     @Query("UPDATE tracks SET liked = NOT liked WHERE uri = :uri")
     suspend fun toggleLike(uri: String)
 
+    @Query("UPDATE tracks SET liked = :liked WHERE uri = :uri")
+    suspend fun setLiked(uri: String, liked: Boolean)
+
     @Query("DELETE FROM tracks WHERE uri = :uri")
     suspend fun delete(uri: String)
 

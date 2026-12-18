@@ -2420,6 +2420,39 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // --- Массовые операции над выделенными треками в библиотеке ---
+
+    fun addTracksToQueue(tracks: List<TrackEntity>) {
+        if (tracks.isEmpty()) return
+        tracks.forEach { playback.addToQueue(it) }
+        _message.value = "Добавлено в очередь: ${tracks.size}"
+    }
+
+    fun addTracksToPlaylist(playlistId: Long, tracks: List<TrackEntity>) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            repository.addToPlaylistMany(playlistId, tracks.map { it.uri })
+            val name = playlists.value.firstOrNull { it.id == playlistId }?.name.orEmpty()
+            _message.value = "В плейлист${if (name.isNotBlank()) " «$name»" else ""} добавлено: ${tracks.size}"
+        }
+    }
+
+    fun setTracksLiked(tracks: List<TrackEntity>, liked: Boolean) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            repository.setLiked(tracks.map { it.uri }, liked)
+            _message.value = if (liked) "Добавлено в избранное: ${tracks.size}" else "Убрано из избранного: ${tracks.size}"
+        }
+    }
+
+    fun deleteTracks(tracks: List<TrackEntity>) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            repository.deleteTracks(tracks.map { it.uri })
+            _message.value = "Удалено из библиотеки: ${tracks.size}"
+        }
+    }
+
     fun removeFromPlaylist(playlistId: Long, track: TrackEntity) {
         viewModelScope.launch { repository.removeFromPlaylist(playlistId, track.uri) }
     }

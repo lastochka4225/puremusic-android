@@ -239,6 +239,30 @@ class LibraryRepository(private val context: Context, private val db: MusicDatab
 
     suspend fun toggleLike(uri: String) = withContext(Dispatchers.IO) { db.trackDao().toggleLike(uri) }
 
+    /** Массово поставить/снять отметку «Нравится». */
+    suspend fun setLiked(uris: List<String>, liked: Boolean) = withContext(Dispatchers.IO) {
+        for (uri in uris) db.trackDao().setLiked(uri, liked)
+    }
+
+    /** Массово удалить треки из библиотеки (вместе с импортированными копиями). */
+    suspend fun deleteTracks(uris: List<String>) = withContext(Dispatchers.IO) {
+        for (uri in uris) {
+            removeImportedFile(uri)
+            db.trackDao().delete(uri)
+            db.analysisDao().delete(uri)
+            db.playbackProgressDao().delete(uri)
+        }
+    }
+
+    /** Массово добавить треки в плейлист (дубли в плейлисте игнорируются DAO). */
+    suspend fun addToPlaylistMany(playlistId: Long, uris: List<String>) = withContext(Dispatchers.IO) {
+        for (uri in uris) {
+            db.playlistDao().addTrack(
+                PlaylistTrackEntity(playlistId = playlistId, uri = uri, position = db.playlistDao().nextPosition(playlistId)),
+            )
+        }
+    }
+
     suspend fun deleteTrack(uri: String) = withContext(Dispatchers.IO) {
         removeImportedFile(uri)
         db.trackDao().delete(uri)

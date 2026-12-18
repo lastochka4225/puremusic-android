@@ -2,6 +2,10 @@ package dev.puremusic.android.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.LaunchedEffect
+import dev.puremusic.android.domain.TrackSelection
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -179,6 +183,10 @@ fun LibraryScreen(
             onOpenPlaylist = vm::openPlaylist,
             onDeletePlaylist = { playlistToDelete = it },
             onCreatePlaylist = vm::createPlaylist,
+            onBulkAddToQueue = vm::addTracksToQueue,
+            onBulkAddToPlaylist = vm::addTracksToPlaylist,
+            onBulkSetLiked = vm::setTracksLiked,
+            onBulkDelete = vm::deleteTracks,
         )
     }
 
@@ -253,13 +261,26 @@ private fun LibraryRoot(
     onOpenPlaylist: (Long) -> Unit,
     onDeletePlaylist: (PlaylistEntity) -> Unit,
     onCreatePlaylist: (String) -> Unit,
+    onBulkAddToQueue: (List<TrackEntity>) -> Unit,
+    onBulkAddToPlaylist: (Long, List<TrackEntity>) -> Unit,
+    onBulkSetLiked: (List<TrackEntity>, Boolean) -> Unit,
+    onBulkDelete: (List<TrackEntity>) -> Unit,
 ) {
     var filterName by rememberSaveable { mutableStateOf(LibraryFilter.ALL.name) }
     var sortName by rememberSaveable { mutableStateOf(TrackSort.RECENT.name) }
     var sortMenu by remember { mutableStateOf(false) }
     var newPlaylistName by rememberSaveable { mutableStateOf("") }
+    var selectionMode by rememberSaveable { mutableStateOf(false) }
+    var selectedUris by remember { mutableStateOf(setOf<String>()) }
+    var bulkPlaylistTracks by remember { mutableStateOf<List<TrackEntity>?>(null) }
+    var bulkDeleteTracks by remember { mutableStateOf<List<TrackEntity>?>(null) }
+    fun finishSelection() {
+        selectionMode = false
+        selectedUris = emptySet()
+    }
     val filter = LibraryFilter.valueOf(filterName)
     val sort = TrackSort.valueOf(sortName)
+    LaunchedEffect(filter) { finishSelection() }
 
     Column(Modifier.fillMaxSize().padding(padding)) {
         Row(
@@ -442,6 +463,63 @@ private fun LibraryRoot(
                     TextButton(onClick = { onPlayAll(shown) }) { Text("Слушать") }
                 }
             }
+            if (shown.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (selectionMode) {
+                        Text(
+                            "Выбрано: ${shown.count { it.uri in selectedUris }}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = {
+                            selectedUris = TrackSelection.toggleAll(selectedUris, shown.map { it.uri })
+                        }) {
+                            Text(if (shown.all { it.uri in selectedUris }) "Снять" else "Все")
+                        }
+                        TextButton(onClick = { finishSelection() }) { Text("Отмена") }
+                    } else {
+                        Box(Modifier.weight(1f))
+                        TextButton(onClick = { selectionMode = true }) { Text("Выбрать") }
+                    }
+                }
+                if (selectionMode) {
+                    val selectedTracks = shown.filter { it.uri in selectedUris }
+                    val allSelectedLiked = TrackSelection.allLiked(selectedTracks, selectedUris)
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { onBulkAddToQueue(selectedTracks); finishSelection() },
+                                enabled = selectedTracks.isNotEmpty(),
+                                modifier = Modifier.weight(1f),
+                            ) { Text("В очередь", maxLines = 1) }
+                            OutlinedButton(
+                                onClick = { bulkPlaylistTracks = selectedTracks },
+                                enabled = selectedTracks.isNotEmpty(),
+                                modifier = Modifier.weight(1f),
+                            ) { Text("В плейлист", maxLines = 1) }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { onBulkSetLiked(selectedTracks, !allSelectedLiked); finishSelection() },
+                                enabled = selectedTracks.isNotEmpty(),
+                                modifier = Modifier.weight(1f),
+                            ) { Text(if (allSelectedLiked) "Из избранного" else "В избранное", maxLines = 1) }
+                            OutlinedButton(
+                                onClick = { bulkDeleteTracks = selectedTracks },
+                                enabled = selectedTracks.isNotEmpty(),
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Удалить", color = Color(0xFFFF453A), maxLines = 1) }
+                        }
+                    }
+                }
+            }
             if (shown.isEmpty()) {
                 EmptyState(
                     when {
@@ -483,8 +561,53 @@ private fun LibraryRoot(
                             onExport = { onExportTrack(track) },
                             onEdit = { onEditTrack(track) },
                             onDelete = { onDeleteTrack(track) },
+                            selectionMode = selectionMode,
+                            selected = track.uri in selectedUris,
+                            onToggleSelect = { selectedUris = TrackSelection.toggle(selectedUris, track.uri) },
                         )
                     }
+                }
+                bulkPlaylistTracks?.let { picks ->
+                    AlertDialog(
+                        onDismissRequest = { bulkPlaylistTracks = null },
+                        title = { Text("В плейлист (${picks.size})") },
+                        text = {
+                            if (playlists.isEmpty()) {
+                                Text("Плейлистов пока нет — создайте его во вкладке «Плейлисты».")
+                            } else {
+                                Column {
+                                    playlists.forEach { playlist ->
+                                        TextButton(
+                                            onClick = {
+                                                onBulkAddToPlaylist(playlist.id, picks)
+                                                bulkPlaylistTracks = null
+                                                finishSelection()
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(playlist.name, modifier = Modifier.fillMaxWidth())
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { bulkPlaylistTracks = null }) { Text("Закрыть") }
+                        },
+                    )
+                }
+                bulkDeleteTracks?.let { toDelete ->
+                    ConfirmDialog(
+                        title = "Удалить из библиотеки?",
+                        text = "Будет удалено треков: ${toDelete.size}. Импортированные копии файлов также удаляются.",
+                        confirmLabel = "Удалить",
+                        onConfirm = {
+                            onBulkDelete(toDelete)
+                            bulkDeleteTracks = null
+                            finishSelection()
+                        },
+                        onDismiss = { bulkDeleteTracks = null },
+                    )
                 }
             }
         }

@@ -14,6 +14,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -110,17 +113,34 @@ fun TrackRow(
     onEdit: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelect: (() -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val hasMenu = onAddToPlaylist != null || onPlayNext != null || onAddToQueue != null ||
         onToggleLike != null || onTogglePodcast != null || onShare != null || onShareCard != null ||
         onExport != null || onAnalyze != null || onEdit != null || onDelete != null || onRemove != null
     Row(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onClick)
-            .background(if (isCurrent) Color.White.copy(alpha = 0.06f) else Color.Transparent)
+        modifier = modifier.fillMaxWidth()
+            .clickable(onClick = { if (selectionMode) onToggleSelect?.invoke() else onClick() })
+            .background(
+                when {
+                    selectionMode && selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                    isCurrent -> Color.White.copy(alpha = 0.06f)
+                    else -> Color.Transparent
+                },
+            )
             .padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selectionMode) {
+            Checkbox(
+                checked = selected,
+                onCheckedChange = { onToggleSelect?.invoke() },
+            )
+            Spacer(Modifier.width(4.dp))
+        }
         Artwork(
             path = track.artworkPath,
             modifier = Modifier.size(54.dp),
@@ -167,7 +187,7 @@ fun TrackRow(
                 }
             }
         }
-        if (hasMenu) {
+        if (hasMenu && !selectionMode) {
             Box {
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(Icons.Outlined.MoreVert, contentDescription = "Действия с треком", tint = Color(0xFF8E8E93))
