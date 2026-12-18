@@ -121,7 +121,7 @@ PUREMUSIC_KS_ALIAS=release \
 gradle :app:assembleRelease <те же флаги>
 ```
 
-Подписанный APK: `app/build/outputs/apk/release/app-release.apk` (только ARM, ~46 МБ). Версия 0.1.29 опубликована как GitHub Release `v0.1.29`.
+Подписанный APK: `app/build/outputs/apk/release/app-release.apk` (только ARM, ~46 МБ). Версия 0.1.30 опубликована как GitHub Release `v0.1.30`.
 
 ## Приватность
 
