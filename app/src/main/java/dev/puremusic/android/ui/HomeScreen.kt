@@ -44,11 +44,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +67,7 @@ import dev.puremusic.android.playback.PlayerUiState
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
@@ -386,10 +386,10 @@ private fun reducedMotion(context: Context): Boolean {
 }
 
 /**
- * Блик на фоне карточки «Моя волна»: мягкое золотое пятно и диагональная полоса света
- * медленно плывут по кругу (плавный перелив). Когда музыка играет, движение становится
- * быстрее и ярче, а сила свечения следует за басом/серединой/верхом через [LiveCoverSignal].
- * При выключенной анимации или режиме экономии — статичный блик по центру.
+ * Блик на фоне карточки «Моя волна»: два мягких круглых световых пятна медленно гуляют
+ * по карточке и «дышат» в противофазе (плавный перелив). Когда музыка играет, движение
+ * становится быстрее и ярче, а сила свечения следует за басом/серединой/верхом через
+ * [LiveCoverSignal]. При выключенной анимации или режиме экономии — статичный круглый блик.
  */
 @Composable
 private fun WaveHeroSheen(playing: Boolean, modifier: Modifier = Modifier) {
@@ -455,52 +455,29 @@ private fun WaveHeroSheen(playing: Boolean, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val p = if (reduced) 0.58f else phase
+        val p = if (reduced) 0.42f else phase
         val e = energy.coerceIn(0f, 1f)
+        val t = p * 2f * PI.toFloat()
 
-        // 1) Мягкое золотое пятно, плывущее по кругу.
-        val glowAlpha = if (active) 0.20f + e * 0.40f else 0.12f
-        val cx = w * (-0.15f + 1.3f * p)
-        val cy = h * (0.26f + 0.18f * sin((p + 0.2f) * 2f * PI.toFloat()))
-        val radius = w * (0.42f + 0.10f * e)
-        val center = Offset(cx, cy)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color(0xFFFFF3B0).copy(alpha = glowAlpha * 0.9f),
-                    Color(0xFFFFD60A).copy(alpha = glowAlpha * 0.45f),
-                    Color.Transparent,
-                ),
-                center = center,
-                radius = radius,
-            ),
-            radius = radius,
-            center = center,
+        // Большой круглый блик: медленно гуляет по карточке и плавно «дышит».
+        val mainCenter = Offset(
+            w * (0.50f + 0.30f * sin(t)),
+            h * (0.38f + 0.16f * sin(t + 1.2f)),
         )
+        val mainRadius = w * (0.46f + 0.06f * sin(t * 0.5f + 0.6f)) * (1f + 0.10f * e)
+        val mainAlpha = if (active) 0.26f + 0.34f * e else 0.16f
+        drawRoundGlow(mainCenter, mainRadius, mainAlpha, core = Color(0xFFFFF4C2), mid = Color(0xFFFFD60A))
 
-        // 2) Диагональная полоса-блик, идущая слева направо поверх фона.
-        val streakCenter = w * (-0.35f + 1.7f * p)
-        val halfWidth = w * (0.16f + 0.10f * e)
-        val streakAlpha = if (active) 0.16f + e * 0.42f else 0.10f
-        rotate(degrees = -28f, pivot = Offset(w / 2f, h / 2f)) {
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color(0xFFFFD60A).copy(alpha = streakAlpha * 0.45f),
-                        Color(0xFFFFF7D6).copy(alpha = streakAlpha),
-                        Color(0xFFFFD60A).copy(alpha = streakAlpha * 0.45f),
-                        Color.Transparent,
-                    ),
-                    start = Offset(streakCenter - halfWidth, 0f),
-                    end = Offset(streakCenter + halfWidth, 0f),
-                ),
-                topLeft = Offset(streakCenter - halfWidth, -h),
-                size = Size(halfWidth * 2f, h * 3f),
-            )
-        }
+        // Второй, меньший и более тёплый круг — в противофазе, чтобы свет плавно переливался.
+        val secondCenter = Offset(
+            w * (0.50f - 0.26f * sin(t + 0.7f)),
+            h * (0.34f + 0.14f * cos(t + 0.3f)),
+        )
+        val secondRadius = w * (0.26f + 0.03f * sin(t + 2f)) * (1f + 0.18f * e)
+        val secondAlpha = if (active) 0.16f + 0.30f * e else 0.10f
+        drawRoundGlow(secondCenter, secondRadius, secondAlpha, core = Color(0xFFFFE7A3), mid = Color(0xFFFFB300))
 
-        // 3) Тонкий пульсирующий ободок, когда звучит музыка.
+        // Мягкая световая аура по контуру, пульсирующая с музыкой.
         if (active && e > 0.02f) {
             drawRect(
                 color = Color(0xFFFFD60A).copy(alpha = 0.08f + e * 0.20f),
@@ -508,4 +485,21 @@ private fun WaveHeroSheen(playing: Boolean, modifier: Modifier = Modifier) {
             )
         }
     }
+}
+
+private fun DrawScope.drawRoundGlow(center: Offset, radius: Float, alpha: Float, core: Color, mid: Color) {
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                core.copy(alpha = (alpha * 0.95f).coerceIn(0f, 1f)),
+                mid.copy(alpha = (alpha * 0.50f).coerceIn(0f, 1f)),
+                mid.copy(alpha = (alpha * 0.16f).coerceIn(0f, 1f)),
+                Color.Transparent,
+            ),
+            center = center,
+            radius = radius,
+        ),
+        radius = radius,
+        center = center,
+    )
 }
