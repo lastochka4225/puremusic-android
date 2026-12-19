@@ -117,6 +117,8 @@ fun SettingsScreen(
     onDeleteStemModel: () -> Unit,
     onClearStemCache: () -> Unit,
     onCancelStemSeparation: () -> Unit,
+    updateChecking: Boolean = false,
+    onCheckUpdates: () -> Unit = {},
 ) {
     val likedCount = tracks.count { it.liked }
     val totalBytes = tracks.sumOf { it.sizeBytes }
@@ -442,13 +444,18 @@ fun SettingsScreen(
         item {
             SettingsGroup(title = "О приложении") {
                 InfoRow("Версия", BuildConfig.VERSION_NAME)
+                ActionSetting(
+                    title = "Проверить обновления",
+                    value = if (updateChecking) "Проверка…" else "",
+                    onClick = { if (!updateChecking) onCheckUpdates() },
+                )
                 Text(
                     "PureMusic Android — открытый музыкальный плеер на Kotlin, Jetpack Compose, Room и Media3. Лицензия Apache-2.0.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "В разработке: mashup, разделение на стемы, распознавание музыки, Android Auto.",
+                    "В разработке: распознавание музыки, Android Auto.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

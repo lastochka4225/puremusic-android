@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -126,6 +127,8 @@ fun AppRoot(vm: AppViewModel) {
     val lyricsState by vm.lyricsState.collectAsState()
     val providerSettings by vm.providerSettings.collectAsState()
     val updateInfo by vm.updateInfo.collectAsState()
+    val updateDownload by vm.updateDownload.collectAsState()
+    val updateChecking by vm.updateChecking.collectAsState()
     val analyses by vm.analyses.collectAsState()
     val listeningStats by vm.listeningStats.collectAsState()
     val playbackProgress by vm.playbackProgress.collectAsState()
@@ -546,6 +549,8 @@ fun AppRoot(vm: AppViewModel) {
                 onDeleteStemModel = vm::deleteStemModel,
                 onClearStemCache = vm::clearStemCache,
                 onCancelStemSeparation = vm::cancelStemSeparation,
+                updateChecking = updateChecking,
+                onCheckUpdates = vm::checkForUpdatesNow,
                 )
             }
             }
@@ -599,20 +604,67 @@ fun AppRoot(vm: AppViewModel) {
 
     updateInfo?.let { info ->
         val uriHandler = LocalUriHandler.current
+        val updateContext = LocalContext.current
+        var resumeTick by remember { mutableIntStateOf(0) }
+        DisposableEffect(lifecycleOwner) {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumeTick++
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+        val canInstall = remember(resumeTick) { canInstallUpdates(updateContext) }
+        // APK скачан — сразу открываем системный установщик (без внешнего браузера).
+        LaunchedEffect(updateDownload.filePath, resumeTick) {
+            val path = updateDownload.filePath ?: return@LaunchedEffect
+            if (installUpdateApk(updateContext, path)) {
+                vm.clearUpdateDownload()
+                vm.dismissUpdate()
+            }
+        }
         AlertDialog(
-            onDismissRequest = vm::dismissUpdate,
+            onDismissRequest = { if (!updateDownload.downloading) vm.dismissUpdate() },
             containerColor = Color(0xFF1C1C1E),
             titleContentColor = Color.White,
             textContentColor = Color(0xFFB8B8BE),
             title = { Text("Вышла версия ${info.version}") },
             text = {
                 Column {
-                    Text("У вас установлена версия ${BuildConfig.VERSION_NAME}. Скачайте обновление с GitHub.")
-                    if (info.notes.isNotBlank()) {
+                    when {
+                        updateDownload.downloading -> {
+                            Text("Загрузка обновления… ${updateDownload.progress}%")
+                            LinearProgressIndicator(
+                                progress = { updateDownload.progress / 100f },
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            )
+                        }
+                        updateDownload.filePath != null -> {
+                            Text("Обновление скачано. Установщик откроется автоматически.")
+                            if (!canInstall) {
+                                Text(
+                                    "Разрешите установку неизвестных приложений для PureMusic и вернитесь в приложение.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFFF9F0A),
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                            }
+                        }
+                        else -> Text("У вас установлена версия ${BuildConfig.VERSION_NAME}. Обновление скачается внутри приложения.")
+                    }
+                    updateDownload.error?.let {
                         Text(
-                            info.notes,
+                            it,
                             style = MaterialTheme.typography.bodySmall,
-                            maxLines = 8,
+                            color = Color(0xFFFF9F0A),
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    val prettyNotes = info.notes.replace(Regex("(?m)^#{1,6}\\s*"), "")
+                    if (prettyNotes.isNotBlank() && !updateDownload.downloading) {
+                        Text(
+                            prettyNotes,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 6,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 8.dp),
                         )
@@ -620,13 +672,40 @@ fun AppRoot(vm: AppViewModel) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    runCatching { uriHandler.openUri(info.downloadUrl ?: info.releaseUrl) }
-                    vm.dismissUpdate()
-                }) { Text("Скачать") }
+                when {
+                    updateDownload.downloading -> {
+                        TextButton(onClick = vm::cancelUpdateDownload) { Text("Отменить загрузку") }
+                    }
+                    updateDownload.filePath != null -> {
+                        Button(onClick = {
+                            if (canInstall) {
+                                val path = updateDownload.filePath.orEmpty()
+                                if (installUpdateApk(updateContext, path)) {
+                                    vm.clearUpdateDownload()
+                                    vm.dismissUpdate()
+                                } else {
+                                    vm.notify("Не удалось открыть установщик")
+                                }
+                            } else {
+                                openUnknownSourcesSettings(updateContext)
+                            }
+                        }) { Text(if (canInstall) "Установить" else "Разрешить установку") }
+                    }
+                    info.downloadUrl == null -> {
+                        Button(onClick = {
+                            runCatching { uriHandler.openUri(info.releaseUrl) }
+                            vm.dismissUpdate()
+                        }) { Text("Открыть релиз") }
+                    }
+                    else -> {
+                        Button(onClick = vm::downloadUpdateApk) { Text("Скачать") }
+                    }
+                }
             },
             dismissButton = {
-                TextButton(onClick = vm::dismissUpdate) { Text("Позже") }
+                if (!updateDownload.downloading && updateDownload.filePath == null) {
+                    TextButton(onClick = vm::dismissUpdate) { Text("Позже") }
+                }
             },
         )
     }
@@ -791,3 +870,29 @@ fun AppRoot(vm: AppViewModel) {
 }
 
 private const val BACKDROP_RECORD_INTERVAL_NS = 14_000_000L
+
+private fun canInstallUpdates(context: android.content.Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()
+
+private fun installUpdateApk(context: android.content.Context, path: String): Boolean =
+    runCatching {
+        val file = java.io.File(path)
+        require(file.isFile)
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }.isSuccess
+
+private fun openUnknownSourcesSettings(context: android.content.Context) {
+    runCatching {
+        context.startActivity(
+            Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                android.net.Uri.parse("package:${context.packageName}"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}

@@ -19,6 +19,7 @@ import dev.puremusic.android.data.AnalysisEntity
 import dev.puremusic.android.data.AudioFileDownloader
 import dev.puremusic.android.data.UpdateChecker
 import dev.puremusic.android.domain.UpdateCheck
+import dev.puremusic.android.domain.UpdateCheck.updateApkFileName
 import dev.puremusic.android.domain.UpdateInfo
 import dev.puremusic.android.data.CoverFetcher
 import dev.puremusic.android.data.LibraryRepository
@@ -227,6 +228,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val updateChecker = UpdateChecker(application)
     private val _updateInfo = MutableStateFlow<UpdateInfo?>(null)
     val updateInfo: StateFlow<UpdateInfo?> = _updateInfo.asStateFlow()
+    private val _updateDownload = MutableStateFlow(UpdateDownloadUiState())
+    val updateDownload: StateFlow<UpdateDownloadUiState> = _updateDownload.asStateFlow()
+    private var updateDownloadJob: Job? = null
+    private val _updateChecking = MutableStateFlow(false)
+    val updateChecking: StateFlow<Boolean> = _updateChecking.asStateFlow()
     private val _waveMood = MutableStateFlow(decodeWaveMood(prefs.getString("wave_mood", null)))
     val waveMood: StateFlow<WaveMood> = _waveMood.asStateFlow()
     // Бесконечная «Моя волна»: активная сессия и история проигрывания для отсева повторов на сутки.
@@ -461,8 +467,83 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Ручная проверка обновлений из настроек (без суточного ограничения). */
+    fun checkForUpdatesNow() {
+        if (_updateChecking.value) return
+        _updateChecking.value = true
+        viewModelScope.launch {
+            val result = runCatching { updateChecker.fetchLatest(BuildConfig.VERSION_NAME) }
+            _updateChecking.value = false
+            result.fold(
+                onSuccess = { info ->
+                    if (info != null) {
+                        prefs.edit().putLong(KEY_UPDATE_CHECK, System.currentTimeMillis()).apply()
+                        _updateDownload.value = UpdateDownloadUiState()
+                        _updateInfo.value = info
+                        _message.value = "Доступна новая версия ${info.version}"
+                    } else {
+                        _message.value = "Установлена последняя версия"
+                    }
+                },
+                onFailure = { error ->
+                    _message.value = "Не удалось проверить обновления: ${error.message ?: "ошибка сети"}"
+                },
+            )
+        }
+    }
+
     fun dismissUpdate() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        _updateDownload.value = UpdateDownloadUiState()
         _updateInfo.value = null
+    }
+
+    /** Скачать APK обновления внутри приложения (прогресс в диалоге, затем — установщик). */
+    fun downloadUpdateApk() {
+        val info = _updateInfo.value ?: return
+        if (_updateDownload.value.downloading) return
+        val url = info.downloadUrl
+        if (url.isNullOrBlank()) {
+            _updateDownload.value = UpdateDownloadUiState(error = "В этом релизе нет APK для скачивания")
+            return
+        }
+        _updateDownload.value = UpdateDownloadUiState(downloading = true, progress = 0)
+        updateDownloadJob = viewModelScope.launch {
+            val result = runCatching {
+                updateChecker.downloadApk(
+                    url = url,
+                    fileName = updateApkFileName(info.version),
+                    onProgress = { percent ->
+                        _updateDownload.value = _updateDownload.value.copy(downloading = true, progress = percent)
+                    },
+                    isCancelled = { !isActive },
+                )
+            }
+            result.fold(
+                onSuccess = { file ->
+                    updateDownloadJob = null
+                    _updateDownload.value = UpdateDownloadUiState(filePath = file.absolutePath)
+                },
+                onFailure = { error ->
+                    updateDownloadJob = null
+                    val cancelled = error is kotlinx.coroutines.CancellationException
+                    _updateDownload.value = UpdateDownloadUiState(
+                        error = if (cancelled) null else "Не удалось скачать обновление: ${error.message ?: "ошибка сети"}",
+                    )
+                    if (cancelled) _message.value = "Загрузка обновления отменена"
+                },
+            )
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+    }
+
+    fun clearUpdateDownload() {
+        _updateDownload.value = UpdateDownloadUiState()
     }
 
     private fun saveQueueSnapshot() {
@@ -2562,5 +2643,12 @@ data class FolderImportUiState(
     val skipped: Int = 0,
     val failed: Int = 0,
     val skippedShort: Int = 0,
+    val error: String? = null,
+)
+
+data class UpdateDownloadUiState(
+    val downloading: Boolean = false,
+    val progress: Int = 0,
+    val filePath: String? = null,
     val error: String? = null,
 )

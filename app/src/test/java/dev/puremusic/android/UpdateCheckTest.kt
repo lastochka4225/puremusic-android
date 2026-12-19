@@ -87,6 +87,13 @@ class UpdateCheckTest {
     }
 
     @Test
+    fun updateApkFileNameIsSanitized() {
+        assertEquals("PureMusic-0.1.36.apk", dev.puremusic.android.domain.UpdateCheck.updateApkFileName("0.1.36"))
+        assertEquals("PureMusic-v0.2_beta.apk", dev.puremusic.android.domain.UpdateCheck.updateApkFileName("v0.2/beta"))
+        assertEquals("PureMusic-update.apk", dev.puremusic.android.domain.UpdateCheck.updateApkFileName("   "))
+    }
+
+    @Test
     fun notesAreTruncated() {
         val longNotes = "x".repeat(2000)
         val json = """{"tag_name":"v9.9.9","html_url":"https://e","body":"$longNotes","assets":[]}"""

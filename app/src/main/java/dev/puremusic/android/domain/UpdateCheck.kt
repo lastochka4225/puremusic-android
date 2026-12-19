@@ -19,6 +19,12 @@ object UpdateCheck {
     const val RELEASES_LATEST_URL =
         "https://api.github.com/repos/lastochka4225/puremusic-android/releases/latest"
 
+    /** Имя файла установщика обновления: «PureMusic-0.1.36.apk» без опасных символов. */
+    fun updateApkFileName(version: String): String {
+        val safe = version.trim().replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "update" }
+        return "PureMusic-$safe.apk"
+    }
+
     fun shouldCheck(nowMs: Long, lastCheckMs: Long): Boolean =
         lastCheckMs <= 0L || nowMs - lastCheckMs >= CHECK_INTERVAL_MS
 

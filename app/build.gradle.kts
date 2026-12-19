@@ -16,8 +16,8 @@ android {
         applicationId = "com.salt.music"
         minSdk = 26
         targetSdk = 35
-        versionCode = 36
-        versionName = "0.1.35"
+        versionCode = 37
+        versionName = "0.1.36"
         // Только ARM: на x86/x86_64 (эмуляторы) ONNX Runtime весит ~41 МБ и телефону не нужен.
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
