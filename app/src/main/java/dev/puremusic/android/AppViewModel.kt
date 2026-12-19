@@ -59,6 +59,11 @@ import dev.puremusic.android.domain.MashupRenderUiState
 import dev.puremusic.android.domain.SavedMashupProject
 import dev.puremusic.android.domain.StyleGrid
 import dev.puremusic.android.domain.WaveMood
+import dev.puremusic.android.domain.WaveSignals
+import dev.puremusic.android.domain.WAVE_HISTORY_KEEP_MS
+import dev.puremusic.android.domain.artistSkipKey
+import dev.puremusic.android.domain.buildWaveSignals
+import dev.puremusic.android.domain.isWaveSkip
 import dev.puremusic.android.domain.decodeWaveMood
 import dev.puremusic.android.domain.encodeWaveMood
 import dev.puremusic.android.domain.StyleRenderUiState
@@ -145,6 +150,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         context = application,
         onTrackStarted = { uri, title, artist ->
             viewModelScope.launch { repository.recordPlay(uri, title, artist) }
+            onWaveTrackStarted(uri, artist)
         },
         onError = { error -> _message.value = "Ошибка воспроизведения: $error" },
     )
@@ -156,7 +162,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val player: StateFlow<PlayerUiState> = playback.state
-    val playHistory = repository.playHistory.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    // Eagerly: сигналы «Моей волны» читают playHistory.value даже без открытого экрана статистики.
+    val playHistory = repository.playHistory.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val listeningStats: StateFlow<ListeningStats> = playHistory
         .map { events -> computeListeningStats(events, System.currentTimeMillis()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ListeningStats())
@@ -194,6 +201,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         const val KEY_DAILY_CURRENT = "daily_wave_current"
         const val KEY_WAVE_HISTORY = "wave_history"
+        const val KEY_WAVE_SKIPS = "wave_skips"
         const val KEY_UPDATE_CHECK = "update_check_ms"
         const val KEY_DAILY_PREVIOUS = "daily_wave_previous"
         const val PREVIEW_DURATION_MS = 20_000L
@@ -239,8 +247,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var waveSessionActive = false
     private var waveSessionSeed = 0L
     private val waveSessionPlayed = LinkedHashSet<String>()
+    /** Всё, что уже стоит в очереди этой волны (включая ещё не прослушанное). */
+    private val waveQueued = LinkedHashSet<String>()
+    private var waveCurrentUri: String? = null
+    private var waveLastPositionMs = 0L
     private val waveHistory: MutableMap<String, Long> =
         decodeWaveHistory(prefs.getString(KEY_WAVE_HISTORY, null)).toMutableMap()
+    private val waveSkipped: MutableMap<String, Long> =
+        decodeWaveHistory(prefs.getString(KEY_WAVE_SKIPS, null)).toMutableMap()
     private val _mashupRender = MutableStateFlow(MashupRenderUiState())
     val mashupRender: StateFlow<MashupRenderUiState> = _mashupRender.asStateFlow()
     private val _mashupPreview = MutableStateFlow(MashupPreviewUiState())
@@ -396,6 +410,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val state = playback.state.value
                 if (state.isPlaying) {
                     playback.refreshProgress()
+                    val refreshed = playback.state.value
+                    if (waveSessionActive && refreshed.mediaId != null && refreshed.mediaId == waveCurrentUri) {
+                        waveLastPositionMs = refreshed.positionMs
+                    }
                     ticks++
                     if (ticks % 6 == 0) {
                         val current = playback.state.value
@@ -1102,30 +1120,71 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             analyses = analyses.value,
             mood = _waveMood.value,
             limit = 25,
+            signals = currentWaveSignals(now),
         )
         if (wave.isEmpty()) return
         waveSessionSeed = seed
         waveSessionPlayed.clear()
-        markWavePlayed(wave, now)
+        waveQueued.clear()
+        waveQueued += wave.map { it.uri }
+        waveCurrentUri = null
+        waveLastPositionMs = 0L
         waveSessionActive = true
         playback.playQueue(wave, 0)
     }
 
-    /** Запоминаем проигранные в «Моей волне» треки (в сессии и в истории на сутки/неделю). */
-    private fun markWavePlayed(batch: List<TrackEntity>, nowMs: Long) {
-        for (track in batch) {
-            waveSessionPlayed += track.uri
-            waveHistory[track.uri] = nowMs
+    /** Сигналы волны: прослушивания в любом месте приложения, вкус и пропуски. */
+    private fun currentWaveSignals(nowMs: Long): WaveSignals =
+        buildWaveSignals(playHistory.value, waveSkipped, nowMs)
+
+    /**
+     * Трек реально стартовал (onMediaItemTransition). Для активной волны: если
+     * предыдущий трек переключили, не дослушав, — это пропуск; новый трек честно
+     * попадает в историю проигрывания (только теперь, а не при сборке очереди).
+     */
+    private fun onWaveTrackStarted(uri: String, artist: String) {
+        if (!waveSessionActive || uri.isBlank()) return
+        val now = System.currentTimeMillis()
+        val previousUri = waveCurrentUri
+        if (previousUri != null && previousUri != uri) {
+            val previous = tracks.value.firstOrNull { it.uri == previousUri }
+            val previousArtist = previous?.artist?.takeIf { it.isNotBlank() }
+                ?: player.value.queue.firstOrNull { it.mediaId == previousUri }?.artist.orEmpty()
+            if (isWaveSkip(waveLastPositionMs, previous?.durationMs ?: 0L)) {
+                recordWaveSkip(previousUri, previousArtist, now)
+            }
         }
+        waveCurrentUri = uri
+        waveLastPositionMs = 0L
+        markWaveStarted(uri, now)
+    }
+
+    /** Запоминаем по-настоящему проигранный в «Моей волне» трек (сессия + сутки/неделя). */
+    private fun markWaveStarted(uri: String, nowMs: Long) {
+        waveSessionPlayed += uri
+        waveHistory[uri] = nowMs
         val pruned = pruneWaveHistory(waveHistory, nowMs)
         waveHistory.clear()
         waveHistory.putAll(pruned)
         prefs.edit().putString(KEY_WAVE_HISTORY, encodeWaveHistory(waveHistory)).apply()
     }
 
+    /** Пропуск в волне: трек и его исполнитель временно не рекомендуются. */
+    private fun recordWaveSkip(uri: String, artist: String, nowMs: Long) {
+        waveSkipped[uri] = nowMs
+        if (artist.isNotBlank()) waveSkipped[artistSkipKey(artist)] = nowMs
+        val pruned = pruneWaveHistory(waveSkipped, nowMs, WAVE_HISTORY_KEEP_MS)
+        waveSkipped.clear()
+        waveSkipped.putAll(pruned)
+        prefs.edit().putString(KEY_WAVE_SKIPS, encodeWaveHistory(waveSkipped)).apply()
+    }
+
     private fun disableWaveSession() {
         waveSessionActive = false
         waveSessionPlayed.clear()
+        waveQueued.clear()
+        waveCurrentUri = null
+        waveLastPositionMs = 0L
     }
 
     /** Когда «Моя волна» подходит к концу очереди — досыпаем следующую порцию треков. */
@@ -1145,7 +1204,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val currentTrack = all.firstOrNull { it.uri == state.mediaId }
         val batch = nextWaveBatch(
             tracks = all,
-            sessionPlayed = waveSessionPlayed,
+            sessionPlayed = waveQueued,
             history = waveHistory,
             nowMs = now,
             nowPlayingUri = state.mediaId,
@@ -1155,9 +1214,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             analyses = analyses.value,
             mood = _waveMood.value,
             limit = 15,
+            signals = currentWaveSignals(now),
         )
         if (batch.isEmpty()) return
-        markWavePlayed(batch, now)
+        waveQueued += batch.map { it.uri }
         playback.appendToQueue(batch)
     }
 
