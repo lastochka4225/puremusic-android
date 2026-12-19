@@ -2,7 +2,7 @@
 
 Обозначения: ✅ реализовано и проверено · 🟡 частично · ⬜ запланировано.
 
-Срез: Android **0.1.34** (versionCode 35, `applicationId = "com.salt.music"`), 197 JVM-тестов. Обновлено 2026-12-18 после раундов 0.1.21–0.1.34 (стемы, блик волны, 120 Гц, статус-бар в плеере, импорт папки, проверка обновлений, свайпы в плеере, поиск исполнителей/альбомов Яндекса, скачивание выбором/альбомом, свайп-переключение треков, бесконечная «Моя волна», массовые операции в библиотеке).
+Срез: Android **0.1.35** (versionCode 36, `applicationId = "com.salt.music"`), 197 JVM-тестов. Обновлено 2026-12-18 после раундов 0.1.21–0.1.35 (стемы, блик волны, 120 Гц, статус-бар в плеере, импорт папки, проверка обновлений, свайпы в плеере, поиск исполнителей/альбомов Яндекса, скачивание выбором/альбомом, свайп-переключение треков, бесконечная «Моя волна», массовые операции, чистка экрана «Моё»).
 
 ## 1. Library and files
 - ✅ SAF import of local audio + persistable URI permission
@@ -12,7 +12,7 @@
 - ✅ Title/artist/album/duration/size metadata, filename parsing
 - ✅ Embedded cover extraction and cached downsample display (LruCache of decoded bitmaps + neighbour preload)
 - ✅ Auto cover loading from Deezer/iTunes with strict matching, background worker and manual batch fetch
-- ✅ Bulk selection in «Моё» (all/liked/podcasts lists, album & artist detail, playlist detail): «Выбрать» turns on checkboxes (with «Все»/«Снять»/«Отмена»), then mass actions: «В очередь», «В плейлист» (pick from dialog), «В избранное»/«Из избранного», «Удалить» (in a playlist — «Убрать из плейлиста») with confirmation; imported copies, analysis and progress rows removed together. Repository: `setLiked`, `addToPlaylistMany`, `deleteTracks`; pure selection helpers in `TrackSelection` (`TrackSelectionTest`)
+- ✅ Bulk selection in «Моё» (all/liked/podcasts lists, album & artist detail, playlist detail): «Выбрать» turns on checkboxes (with «Все»/«Снять»/«Отмена»), then mass actions: «В очередь», «В плейлист» (pick from dialog), «В избранное»/«Из избранного», «Удалить» (in a playlist — «Убрать из плейлиста») with confirmation; imported copies, analysis and progress rows removed together. Repository: `setLiked`, `addToPlaylistMany`, `deleteTracks`; pure selection helpers in `TrackSelection` (`TrackSelectionTest`). In the «Моё» list «Выбрать» sits in the sort row (no separate empty row); the duplicate «Мне нравится» card and the «Слушать» button were removed (liked filter stays as the «Нравится» chip, playback via the wave card and track tap)
 - ✅ Favorites, filtering, sorting, metadata editing, library deletion
 - ✅ Album and artist grouping with detail screens (case-insensitive grouping, play all, queue/like/playlist actions); groups by the primary artist (first credit before comma/feat/&), so featured artists («MACAN, Jakone») no longer split one album into several groups; downloaded Yandex albums store the album artist on every track
 - ✅ Adaptive launcher icon (vinyl + music note), monochrome layer for Android 13+

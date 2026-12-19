@@ -363,27 +363,6 @@ private fun LibraryRoot(
             }
         }
         Row(
-            Modifier.fillMaxWidth().clickable { filterName = LibraryFilter.LIKED.name }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Filled.Favorite,
-                contentDescription = null,
-                tint = Color(0xFFFF453A),
-                modifier = Modifier.size(42.dp),
-            )
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text("Мне нравится", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
-                Text(
-                    "${tracks.count { it.liked }} треков",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF8E8E93),
-                )
-            }
-            Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null, tint = Color(0xFF8E8E93))
-        }
-        Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -449,30 +428,48 @@ private fun LibraryRoot(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "Треков: ${shown.size}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color(0xFF8E8E93),
-                    modifier = Modifier.weight(1f),
-                )
-                Box {
-                    TextButton(onClick = { sortMenu = true }) { Text(sort.label, color = MaterialTheme.colorScheme.primary) }
-                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                        TrackSort.entries.forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text(option.label) },
-                                onClick = { sortName = option.name; sortMenu = false },
-                            )
+                if (selectionMode) {
+                    Text(
+                        "Выбрано: ${shown.count { it.uri in selectedUris }}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFF8E8E93),
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (shown.isNotEmpty()) {
+                        TextButton(onClick = {
+                            selectedUris = TrackSelection.toggleAll(selectedUris, shown.map { it.uri })
+                        }) {
+                            Text(if (shown.all { it.uri in selectedUris }) "Снять" else "Все")
                         }
                     }
-                }
-                if (shown.isNotEmpty()) {
-                    TextButton(onClick = { onPlayAll(shown) }) { Text("Слушать") }
+                    TextButton(onClick = { finishSelection() }) { Text("Отмена") }
+                } else {
+                    Text(
+                        "Треков: ${shown.size}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFF8E8E93),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box {
+                        TextButton(onClick = { sortMenu = true }) { Text(sort.label, color = MaterialTheme.colorScheme.primary) }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            TrackSort.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option.label) },
+                                    onClick = { sortName = option.name; sortMenu = false },
+                                )
+                            }
+                        }
+                    }
+                    if (shown.isNotEmpty()) {
+                        TextButton(onClick = { selectionMode = true }) { Text("Выбрать") }
+                    }
                 }
             }
             if (shown.isNotEmpty()) {
                 BulkSelectionControls(
                     selectionMode = selectionMode,
+                    showHeader = false,
                     selectedUris = selectedUris,
                     shownTracks = shown,
                     playlists = playlists,
@@ -823,6 +820,7 @@ private fun PlaylistDetail(
 @Composable
 private fun BulkSelectionControls(
     selectionMode: Boolean,
+    showHeader: Boolean = true,
     selectedUris: Set<String>,
     shownTracks: List<TrackEntity>,
     playlists: List<PlaylistEntity>,
@@ -845,26 +843,28 @@ private fun BulkSelectionControls(
         onSelectionModeChange(false)
         onSelectionChange(emptySet())
     }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (selectionMode) {
-            Text(
-                "Выбрано: ${selectedTracks.size}",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = {
-                onSelectionChange(TrackSelection.toggleAll(selectedUris, shownTracks.map { it.uri }))
-            }) {
-                Text(if (shownTracks.isNotEmpty() && shownTracks.all { it.uri in selectedUris }) "Снять" else "Все")
+    if (showHeader) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selectionMode) {
+                Text(
+                    "Выбрано: ${selectedTracks.size}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    onSelectionChange(TrackSelection.toggleAll(selectedUris, shownTracks.map { it.uri }))
+                }) {
+                    Text(if (shownTracks.isNotEmpty() && shownTracks.all { it.uri in selectedUris }) "Снять" else "Все")
+                }
+                TextButton(onClick = { finish() }) { Text("Отмена") }
+            } else {
+                Box(Modifier.weight(1f))
+                TextButton(onClick = { onSelectionModeChange(true) }) { Text("Выбрать") }
             }
-            TextButton(onClick = { finish() }) { Text("Отмена") }
-        } else {
-            Box(Modifier.weight(1f))
-            TextButton(onClick = { onSelectionModeChange(true) }) { Text("Выбрать") }
         }
     }
     if (selectionMode) {
